@@ -1,0 +1,71 @@
+UMA ROSTER for Standard Procedures
+==================================
+Turns 20 outfits into Umamusume characters. It only changes how things look on your own PC:
+hitboxes, armour and stats stay the same. Only people who install it see the characters.
+Everyone with the same version sees the same character on the same top. Made for Windows.
+
+INSTALL
+1. Close the game.
+2. In Steam, right-click Standard Procedures > Manage > Browse local files.
+   A folder opens with Standard_Procedures.exe in it.
+3. Copy the "mods" folder and "override.cfg" from here into that folder.
+   If Windows asks to merge the "mods" folder, say yes.
+   If you ALREADY have an override.cfg there (from another mod or a mouse fix), don't replace it.
+   Open yours in Notepad and add these two lines, unless they are already in it:
+       [autoload]
+       ModLoader="*res://mods/modloader.gd"
+   (If yours already has an [autoload] line, just put the ModLoader line under it.)
+4. If you have the separate AgnesTachyon mod, delete mods\AgnesTachyon. Both change the same top.
+5. Start the game > Customize > ZELENOMASH or SMOG > pick a top from the list below > APPLY CHANGES.
+
+It should end up like this:
+   Standard Procedures\Standard_Procedures.exe
+   Standard Procedures\override.cfg
+   Standard Procedures\mods\modloader.gd
+   Standard Procedures\mods\UmaRoster\mod.gd
+
+WHO IS WHERE (each character has the same spot in both lists; the original top is shown here)
+   Spot  Character        ZELENOMASH: casual     SMOG: racewear (Uniform Jacket ...)
+   1     Vodka            Leather Jacket (A)     Vera-M (A)
+   2     T.M. Opera O     Leather Jacket (B)     Vera-M (B)
+   3     Narita Brian     Leather Jacket (C)     Kaskad-0 (A)
+   4     Agnes Tachyon    Leather Jacket (D)     Kaskad-0 (B)
+   5     Still in Love    Jacket (A)             Life Vest (A)
+   6     Symboli Kris S   Jacket (B)             Life Vest (B)
+   7     Jungle Pocket    Jacket (C)             BZh-SN 61 (A)
+   8     Nakayama Festa   Denim Jacket (A)       BZh-SN 61 (B)
+   9     Sirius Symboli   Denim Jacket (B)       Kora-1M (A)
+   10    Forever Young    Track Jacket (A)       Kora-1M (B)
+
+VIP AND HOSTAGE (automatic, nothing to pick)
+   Tazuna Hayakawa  is the VIP in VIP mode
+   Light Hello      is the hostage in Hostage mode
+
+GOOD TO KNOW
+- SMOG helmets are hidden. Hats and hair accessories show while the helmet is on and
+  disappear once it has been shot off.
+- Heads never come off, even when the game counts them as shot off.
+- Someone drunk on beer gets spiral eyes and red cheeks until they sober up.
+
+SETTINGS (optional)
+Open mods\UmaRoster\roster.cfg in Notepad, change a value, save, restart the game.
+   sway=0.5                 half as much hair and clothes movement; 0 turns it off
+   albedo_tint=0.72         brightness; higher is brighter
+   character_shadows=false  the game's original shadows
+   drunk_look=false         no spiral eyes from beer
+   enabled=false            in a character's section: gives that top its normal look back
+
+NOT WORKING?
+- No characters at all: check that the files are where the list above says, and that
+  override.cfg isn't really named override.cfg.txt.
+- It stopped after a game update: the update may have changed something the mod needs.
+  Uninstall it until there is a new version.
+
+NEW VERSION
+Delete mods\UmaRoster first, then copy the new one in.
+Then pick your character again in Customize: the spots may have changed.
+Everyone in the group should update, or you see different characters on each other.
+
+UNINSTALL
+Delete mods\UmaRoster. If you have no other mods, also delete mods\modloader.gd and override.cfg.
+If override.cfg has other things in it, only remove the ModLoader line.

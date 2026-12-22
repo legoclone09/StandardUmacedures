@@ -1,0 +1,4 @@
+# Keep every file exactly as it is: no line ending changes
+* -text
+*.umr binary
+*.umt binary
