@@ -2,3 +2,9 @@
 * -text
 *.umr binary
 *.umt binary
+*.glb binary
+# Not in the install zip
+/tools export-ignore
+/README.md export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
