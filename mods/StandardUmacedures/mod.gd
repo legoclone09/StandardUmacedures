@@ -10,7 +10,10 @@ const TAG := "[StandardUmacedures]"
 const RIG := "StandardUmaceduresRig"               # original-proportion skeleton, added under the game's skeleton
 const HAIR := "StandardUmaceduresHair"
 const LOOSE := "StandardUmaceduresLoose" # hair accessories on their way to the floor
-const DRUNK := "StandardUmaceduresDrunk" # the face of someone who had too much beer
+const BEER_FACES := { # part of the model -> node on the head
+	"uma_drunk": &"StandardUmaceduresDrunk", # had too much beer
+	"uma_drink": &"StandardUmaceduresDrink", # is drinking it
+}
 const META_MESH := "roster_mesh_backup"    # vanilla head [mesh, skin, skeleton path]
 const META_CHAR := "roster_character"      # character id currently on the head
 const META_CIGARETTE := "roster_cigarette_backup" # vanilla [skin, smoke transform]
@@ -19,6 +22,7 @@ const GASMASK_SIZE := 1.25
 const GASMASK_SHIFT := Vector3(0.0, 0.02, 0.0)
 const META_VIS := "roster_vis_backup"      # vanilla visibility state
 const SPIRAL := "uma_spiral" # surface with the spinning eyes of someone drunk
+const SQUEEZE := "uma_squeeze" # surface with the >< eyes of someone drinking
 const SPIRAL_CODE := "
 shader_type spatial;
 render_mode cull_disabled, specular_disabled, shadows_disabled;
@@ -32,12 +36,28 @@ void fragment() {
 	ALPHA = colour.a;
 	ROUGHNESS = 0.9;
 }"
-const BLUSH_CODE := "
+const CHEEK := "uma_cheek" # surface with the blush of someone drunk
+const CHEEK_CODE := "
 shader_type spatial;
 render_mode unshaded, blend_mul, fog_disabled, shadows_disabled;
-uniform sampler2D picture : source_color, filter_nearest_mipmap, repeat_disable;
+stencil_mode read, write, compare_not_equal, 77; // only once per spot, also where the eyelid lies over the cheek
+uniform sampler2D picture : source_color, filter_linear_mipmap, repeat_disable;
+uniform float layers = 3.0; // of the picture; one is hard to see from a few steps away
+void vertex() { // lies on the skin, so it is moved a little towards the camera
+	vec4 at = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	at.xyz *= 1.0 - 0.0015 / length(at.xyz);
+	POSITION = PROJECTION_MATRIX * at;
+}
+vec3 blush(vec2 at) { // the strokes sharp, the red behind them smooth: enlarged this much, its few shades would show as stripes
+	vec3 sharp = textureLod(picture, at, 0.0).rgb;
+	vec3 smooth_red = textureLod(picture, at, 2.5).rgb;
+	return mix(smooth_red, sharp, smoothstep(0.04, 0.16, smooth_red.g - sharp.g));
+}
 void fragment() {
-	ALBEDO = texture(picture, UV2).rgb;
+	// The left and the right half of the picture, each enlarged on its own so that they meet on the nose.
+	vec3 left = blush(vec2(min(UV.x, 0.5), UV.y));
+	vec3 right = blush(vec2(max(UV2.x, 0.5), UV2.y));
+	ALBEDO = pow(left * right, vec3(layers));
 }"
 
 var hide_helmet := true
@@ -56,6 +76,7 @@ var _rig_script: Script
 var _sway_script: Script
 var _preview_script: Script
 var _textures: Script
+var _shaders := {} # code -> Shader
 var _invisible: StandardMaterial3D # draws nothing; for accessories that are off
 var _loading := -1 # background task
 var _by_top: Dictionary = {} # CosmeticReference -> character Dictionary
@@ -319,7 +340,7 @@ func _use_rig(layer: CosmeticLayer, character: Dictionary) -> void:
 		rig.set_meta(&"tint", Color(albedo_tint, albedo_tint, albedo_tint))
 		rig.helmet_changed.connect(_on_helmet_changed.bind(rig))
 		if drunk_look:
-			rig.drunk_changed.connect(_show_drunk.bind(rig))
+			rig.face_changed.connect(_show_face.bind(rig))
 		mgr.skeleton_manager.RE_skeleton.add_child(rig)
 		rig.add_to_group(RIG)
 		if mgr.human.get("is_in_cosmetic_selector") == true:
@@ -390,34 +411,39 @@ func _throw_accessories(rig: Skeleton3D) -> void:
 
 
 
-## Swaps the face for the drunk one and back. It hangs on the head like the hair does, which stays as it is.
-func _show_drunk(drunk: bool, rig: Skeleton3D) -> void:
+## Swaps the face for the drinking or drunk one and back. Those hang on the head like the hair does, which stays as it is.
+func _show_face(rig: Skeleton3D) -> void:
+	var wanted := "uma_drink" if rig.is_drinking else "uma_drunk" if rig.is_drunk else ""
 	for character: Dictionary in _all():
 		if character["id"] != rig.get_meta(META_CHAR, ""):
 			continue
-		var mesh: ArrayMesh = character["model"].get_mesh("uma_drunk")
+		if wanted != "" and character["model"].get_mesh(wanted) == null:
+			continue
 		var normal: ArrayMesh = character["model"].get_mesh("uma_head")
 		for head: Variant in rig.meshes.duplicate():
-			if mesh == null or not is_instance_valid(head) or head.mesh != normal:
+			if not is_instance_valid(head) or head.mesh != normal:
 				continue
-			var face := head.get_node_or_null(DRUNK) as MeshInstance3D
-			if face == null and drunk:
-				face = MeshInstance3D.new()
-				face.name = DRUNK
-				face.mesh = mesh
-				face.skin = head.skin
-				face.skeleton = NodePath("../../" + RIG)
-				for i in mesh.get_surface_count():
-					face.set_surface_override_material(i, _get_material(mesh.surface_get_name(i), character, mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_TEX_UV2 != 0))
-				head.add_child(face)
-				rig.meshes.append(face)
-				rig.match_hair()
-			if face != null:
-				face.visible = drunk
+			for slot: String in BEER_FACES:
+				var face := head.get_node_or_null(NodePath(BEER_FACES[slot])) as MeshInstance3D
+				if face == null and slot == wanted:
+					face = MeshInstance3D.new()
+					face.name = BEER_FACES[slot]
+					face.mesh = character["model"].get_mesh(slot)
+					face.skin = head.skin
+					face.skeleton = NodePath("../../" + RIG)
+					head.add_child(face)
+					rig.meshes.append(face)
+					rig.match_hair()
+				if face == null:
+					continue
+				face.visible = slot == wanted
+				for i in face.mesh.get_surface_count() if slot == wanted else 0:
+					var part: String = face.mesh.surface_get_name(i)
+					face.set_surface_override_material(i, _invisible if part == CHEEK and not rig.is_drunk else _get_material(part, character))
 			for i in normal.get_surface_count():
 				var surface := normal.surface_get_name(i)
 				if not surface.contains("hair"):
-					head.set_surface_override_material(i, _invisible if drunk else _get_material(surface, character))
+					head.set_surface_override_material(i, _invisible if wanted != "" else _get_material(surface, character))
 
 
 ## SMOG's helmets don't fit these heads, so hair accessories stand in: on with the helmet, off once it is shot away.
@@ -583,8 +609,8 @@ func _apply_head(layer: CosmeticLayer, character: Dictionary) -> void:
 	_use_rig(layer, character)
 	_add_hair(layer, character)
 	var rig := _find_rig(_find_manager(layer))
-	if drunk_look and rig != null and rig.is_drunk:
-		_show_drunk(true, rig)
+	if drunk_look and rig != null and (rig.is_drunk or rig.is_drinking):
+		_show_face(rig)
 	print("%s %s head applied" % [TAG, character["id"]])
 
 
@@ -614,7 +640,7 @@ func _add_hair(layer: CosmeticLayer, character: Dictionary) -> void:
 
 
 func _remove_hair(layer: CosmeticLayer) -> void:
-	for part: String in [HAIR, DRUNK]:
+	for part: String in [HAIR] + BEER_FACES.values():
 		var node := layer.mesh_instance.get_node_or_null(part)
 		if node != null:
 			layer.mesh_instance.remove_child(node)
@@ -707,28 +733,33 @@ func _find_manager(node: Node) -> CosmeticLayerManager:
 	return cur as CosmeticLayerManager
 
 
-func _get_material(surface: String, character: Dictionary, blushing := false) -> Material:
+## One for all characters, so the graphics card has to prepare it only once.
+func _get_shader(code: String) -> Shader:
+	if not _shaders.has(code):
+		_shaders[code] = Shader.new()
+		_shaders[code].code = code
+	return _shaders[code]
+
+
+func _get_material(surface: String, character: Dictionary) -> Material:
 	var materials: Dictionary = character["materials"]
-	if blushing:
-		var key := "blushing:" + surface
-		if not materials.has(key):
-			var skin := _get_material(surface, character).duplicate() as Material
-			var red := ShaderMaterial.new()
-			red.shader = Shader.new()
-			red.shader.code = BLUSH_CODE
-			red.set_shader_parameter(&"picture", character["model"].textures.get("uma_blush"))
-			skin.next_pass = red
-			materials[key] = skin
-		return materials[key]
 	if materials.has(surface):
 		return materials[surface]
+	if surface == CHEEK:
+		var red := ShaderMaterial.new()
+		red.shader = _get_shader(CHEEK_CODE)
+		red.set_shader_parameter(&"picture", character["model"].textures.get(surface))
+		red.set_shader_parameter(&"layers", character["model"].header.get("blush", 3.0))
+		red.render_priority = -2 # before the eyes and tinted glasses
+		materials[surface] = red
+		return red
 	if surface == SPIRAL:
 		var spin := ShaderMaterial.new()
-		spin.shader = Shader.new()
-		spin.shader.code = SPIRAL_CODE
+		spin.shader = _get_shader(SPIRAL_CODE)
 		spin.set_shader_parameter(&"picture", character["model"].textures.get(surface))
 		var tint := Color(albedo_tint, albedo_tint, albedo_tint).srgb_to_linear()
 		spin.set_shader_parameter(&"tint", Vector3(tint.r, tint.g, tint.b))
+		spin.render_priority = -1 # before tinted glasses, which are in front of it
 		materials[surface] = spin
 		return spin
 	var m := StandardMaterial3D.new()
@@ -736,6 +767,9 @@ func _get_material(surface: String, character: Dictionary, blushing := false) ->
 	if m.albedo_texture == null:
 		push_warning("%s %s: no texture for '%s'" % [TAG, character["id"], surface])
 	m.albedo_color = Color(albedo_tint, albedo_tint, albedo_tint)
+	if surface == SQUEEZE:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.render_priority = -1 # before tinted glasses, which are in front of it
 	if surface.contains("_Alpha"): # tinted glass
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.albedo_color.a = 0.7

@@ -21,16 +21,19 @@ const JUMP := 1.5 # metres in one frame
 const NEAR := 25.0 # metres from the camera up to which hair and clothes swing and the character casts its own shadow
 const HANGING := Vector2(0.70, 0.88) # how straight down an empty arm points: reach exactly .. relax fully
 
+const GRIP := 0.7765 # the game's hand is this far down the forearm, in upper arms, for the fist to be around what it holds
 const DRUNK := Vector2(0.4, 0.5) # sober again below the first, drunk from the second; the game's own staggering starts there too
 
 signal helmet_changed(worn: bool)
-signal drunk_changed(drunk: bool)
+signal face_changed # is_drunk or is_drinking
 
 var sway_strength := 1.0 # 0 = nothing swings
 var own_shadow := true
 var meshes: Array[MeshInstance3D] = [] # body, head and hair, for shadows and talking
 var is_drunk := false # on beer
+var is_drinking := false # beer is running down their throat right now
 
+var _sip := 0.0 # seconds until a pause counts as having stopped drinking
 var _beer := 0.0 # what the game calls dizziness, but only from beer; a whole bottle is 2
 
 var _model: RefCounted
@@ -96,9 +99,21 @@ func follow(source: Skeleton3D, model: RefCounted, human: Node, sway_script: Scr
 	_update()
 
 
-func _process(delta: float) -> void:
-	if not is_instance_valid(_human) or _human.get("alive") == false:
+func _ready() -> void:
+	get_tree().process_frame.connect(_count_beer)
+
+
+## The game pauses everything on a player who is off screen, so this goes by the clock of the game itself.
+func _count_beer() -> void:
+	if not is_inside_tree() or not is_instance_valid(_human):
 		return
+	var delta := get_process_delta_time()
+	if _human.get("alive") == false:
+		if is_drinking:
+			is_drinking = false
+			face_changed.emit()
+		return
+	_sip = maxf(_sip - delta, 0.0)
 	# The game only tells the drinker how drunk they are. Everyone sees the bottle though, so this counts along.
 	for side: String in ["L", "R"]:
 		var arm: Variant = _human.get("arm%s_manager" % side)
@@ -107,11 +122,13 @@ func _process(delta: float) -> void:
 			var tilt: float = item.end.global_position.y - item.tip.global_position.y
 			if tilt > 0.04:
 				_beer += delta * tilt
+				_sip = 0.15
 	_beer = maxf(_beer - delta * (0.01 if _beer > 1.0 else 0.015), 0.0)
 	var drunk := _beer >= (DRUNK.x if is_drunk else DRUNK.y)
-	if drunk != is_drunk:
+	if drunk != is_drunk or (_sip > 0.0) != is_drinking:
 		is_drunk = drunk
-		drunk_changed.emit(drunk)
+		is_drinking = _sip > 0.0
+		face_changed.emit()
 
 
 ## Only now do the bones have their final places: hands and feet are put where they belong during the update, and
@@ -348,11 +365,20 @@ func _pose_arm(game: Dictionary, out: Dictionary, side: String) -> void:
 	var step := 1.0 if _fresh else get_process_delta_time() * 6.0
 	_grip[side] = move_toward(_grip[side], 1.0 if busy else 0.0, step)
 	_reach[side] = move_toward(_reach[side], wanted, step)
+	goal += _turn(game, hand) * _palm(upper, lower, hand) * float(_grip[side])
 	goal = relaxed.lerp(goal, _reach[side])
 	var length: float = (_rest[lower].origin - _rest[upper].origin).length() + (_rest[hand].origin - _rest[lower].origin).length()
 	start += (goal - start).limit_length(clampf(start.distance_to(goal) - length, 0.0, SHOULDER_REACH))
 	start -= (goal - start).normalized() * clampf(CLOSE - start.distance_to(goal), 0.0, SHOULDER_BACK) * float(_grip[side])
 	_pose_limb(game, out, [upper, lower, hand], start, goal, false, ELBOW_DROP * float(_grip[side]))
+
+
+## Some models have their wrist right at the hand and others further up the arm. This is how much closer to the fingers it
+## has to be than the game's while holding something, so that everyone's fist is around it.
+func _palm(upper: String, lower: String, hand: String) -> Vector3:
+	var arm: Vector3 = _rest[hand].origin - _rest[lower].origin
+	var over: float = arm.length() - _rest[lower].origin.distance_to(_rest[upper].origin) * GRIP
+	return arm.normalized() * over if over > 0.01 else Vector3.ZERO
 
 
 ## True while this hand holds an item or supports the one in the other hand.

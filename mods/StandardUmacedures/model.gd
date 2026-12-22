@@ -4,7 +4,6 @@ extends RefCounted
 
 const START := 20 # "UMR2", then packed and real size of the header and of the arrays
 const HIDDEN := "accessory:" # surfaces that come off with the helmet
-const BLUSH := "uma_blush" # a picture without a surface of its own: red cheeks to put over a face
 
 var id := ""
 var header: Dictionary = {}
@@ -12,7 +11,7 @@ var textures: Dictionary = {} # surface name -> Texture2D
 
 var _folder := ""
 var _load_texture: Callable
-var _meshes: Dictionary = {} # "uma_body" | "uma_head" | "uma_hair" | "uma_drunk" | "uma_accessories" -> ArrayMesh
+var _meshes: Dictionary = {} # "uma_body" | "uma_head" | "uma_hair" | "uma_drunk" | "uma_drink" | "uma_accessories" -> ArrayMesh
 var _skins: Dictionary = {}
 var _lock := Mutex.new()
 
@@ -124,8 +123,6 @@ func _build() -> void:
 			if image is String and not found.has(surface_name):
 				found[surface_name] = _load_texture.call(image)
 		made[slot] = mesh
-	if header["textures"].has(BLUSH):
-		found[BLUSH] = _load_texture.call(header["textures"][BLUSH])
 	_lock.lock()
 	if _meshes.is_empty():
 		textures = found

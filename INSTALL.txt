@@ -45,6 +45,7 @@ GOOD TO KNOW
 - SMOG helmets are hidden. Hats and hair accessories show while the helmet is on and
   fly off when it is shot off.
 - Heads never come off, even when the game counts them as shot off.
+- While drinking beer they squeeze their eyes shut (><) and open their mouth.
 - Someone drunk on beer gets spiral eyes and red cheeks until they sober up.
 
 SETTINGS (optional)
@@ -52,7 +53,7 @@ Open mods\StandardUmacedures\roster.cfg in Notepad, change a value, save, restar
    sway=0.5                 half as much hair and clothes movement; 0 turns it off
    albedo_tint=0.72         brightness; higher is brighter
    character_shadows=false  the game's original shadows
-   drunk_look=false         no spiral eyes from beer
+   drunk_look=false         no >< or spiral eyes from beer
    enabled=false            in a character's section: gives that top its normal look back
 
 NOT WORKING?
