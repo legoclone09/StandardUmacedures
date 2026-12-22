@@ -81,7 +81,7 @@ func _build() -> void:
 	if size > 0:
 		data = data.slice(START + data.decode_u32(4)).decompress(size, FileAccess.COMPRESSION_ZSTD)
 	if size == 0 or data.size() != size:
-		push_error("[UmaRoster] can't read %s" % _folder)
+		push_error("[StandardUmacedures] can't read %s" % _folder)
 		return
 	var made := {}
 	var found := {}

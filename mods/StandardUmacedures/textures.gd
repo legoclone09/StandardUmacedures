@@ -3,7 +3,7 @@ extends RefCounted
 ## same picture, in the form the graphics card uses. Everything here may be called from any thread.
 ## Returns null (with a warning) for anything it can't use, so the caller can fall back to a PNG.
 
-const TAG := "[UmaRoster]"
+const TAG := "[StandardUmacedures]"
 const HEADER_SIZE := 148 # "DDS " + the 124 byte header + the 20 byte DX10 header
 const MAX_SIZE := 16384
 const MAX_BYTES := 1 << 29

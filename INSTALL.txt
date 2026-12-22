@@ -1,5 +1,5 @@
-UMA ROSTER for Standard Procedures
-==================================
+STANDARD UMACEDURES for Standard Procedures
+===========================================
 Turns 20 outfits into Umamusume characters. It only changes how things look on your own PC:
 hitboxes, armour and stats stay the same. Only people who install it see the characters.
 Everyone with the same version sees the same character on the same top. Made for Windows.
@@ -22,7 +22,7 @@ It should end up like this:
    Standard Procedures\Standard_Procedures.exe
    Standard Procedures\override.cfg
    Standard Procedures\mods\modloader.gd
-   Standard Procedures\mods\UmaRoster\mod.gd
+   Standard Procedures\mods\StandardUmacedures\mod.gd
 
 WHO IS WHERE (each character has the same spot in both lists; the original top is shown here)
    Spot  Character        ZELENOMASH: casual     SMOG: racewear (Uniform Jacket ...)
@@ -48,7 +48,7 @@ GOOD TO KNOW
 - Someone drunk on beer gets spiral eyes and red cheeks until they sober up.
 
 SETTINGS (optional)
-Open mods\UmaRoster\roster.cfg in Notepad, change a value, save, restart the game.
+Open mods\StandardUmacedures\roster.cfg in Notepad, change a value, save, restart the game.
    sway=0.5                 half as much hair and clothes movement; 0 turns it off
    albedo_tint=0.72         brightness; higher is brighter
    character_shadows=false  the game's original shadows
@@ -62,10 +62,10 @@ NOT WORKING?
   Uninstall it until there is a new version.
 
 NEW VERSION
-Delete mods\UmaRoster first, then copy the new one in.
+Delete mods\StandardUmacedures first, then copy the new one in.
 Then pick your character again in Customize: the spots may have changed.
 Everyone in the group should update, or you see different characters on each other.
 
 UNINSTALL
-Delete mods\UmaRoster. If you have no other mods, also delete mods\modloader.gd and override.cfg.
+Delete mods\StandardUmacedures. If you have no other mods, also delete mods\modloader.gd and override.cfg.
 If override.cfg has other things in it, only remove the ModLoader line.

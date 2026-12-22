@@ -6,10 +6,10 @@ const PANTS_REF := preload("res://human/cosmetic_layers/police/pants/p_pants_a_c
 const PANTS_BANDIT_REF := preload("res://human/cosmetic_layers/bandit/pants/b_jeans_pants_REF.tres")
 const CIGARETTE_REF := preload("res://human/cosmetic_layers/bandit/accessories/b_sigaretka_REF.tres")
 const CIGARETTE_END := Vector3(0.0095, 1.7238, 0.0907) # end held in the lips, in the game's own model
-const TAG := "[UmaRoster]"
-const RIG := "UmaRosterRig"               # original-proportion skeleton, added under the game's skeleton
-const HAIR := "UmaRosterHair"
-const DRUNK := "UmaRosterDrunk" # the face of someone who had too much beer
+const TAG := "[StandardUmacedures]"
+const RIG := "StandardUmaceduresRig"               # original-proportion skeleton, added under the game's skeleton
+const HAIR := "StandardUmaceduresHair"
+const DRUNK := "StandardUmaceduresDrunk" # the face of someone who had too much beer
 const META_MESH := "roster_mesh_backup"    # vanilla head [mesh, skin, skeleton path]
 const META_CHAR := "roster_character"      # character id currently on the head
 const META_CIGARETTE := "roster_cigarette_backup" # vanilla [skin, smoke transform]
@@ -87,7 +87,7 @@ func _enter_tree() -> void:
 			_register(id, cfg, model_script)
 	if not _all().is_empty():
 		get_tree().node_added.connect(_on_node_added)
-		_loading = WorkerThreadPool.add_task(_load_ahead.bind(_all()), false, "UmaRoster models")
+		_loading = WorkerThreadPool.add_task(_load_ahead.bind(_all()), false, "StandardUmacedures models")
 	print("%s %d character(s) ready" % [TAG, _all().size()])
 
 
@@ -305,7 +305,7 @@ func _use_rig(layer: CosmeticLayer, character: Dictionary) -> void:
 		return
 	var rig := _find_rig(mgr)
 	if rig != null and rig.is_queued_for_deletion():
-		rig.name = "UmaRosterRigOld"
+		rig.name = "StandardUmaceduresRigOld"
 		rig = null
 	if rig == null:
 		rig = _rig_script.new()
