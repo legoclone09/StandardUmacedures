@@ -12,7 +12,7 @@ var textures: Dictionary = {} # surface name -> Texture2D
 
 var _folder := ""
 var _load_texture: Callable
-var _meshes: Dictionary = {} # "uma_body" | "uma_head" | "uma_hair" | "uma_drunk" -> ArrayMesh
+var _meshes: Dictionary = {} # "uma_body" | "uma_head" | "uma_hair" | "uma_drunk" | "uma_accessories" -> ArrayMesh
 var _skins: Dictionary = {}
 var _lock := Mutex.new()
 
@@ -61,6 +61,13 @@ func get_skin(skeleton: Skeleton3D) -> Skin:
 			skin.add_named_bind(real.get(bone["name"], bone["name"]), rest_of(bone).affine_inverse())
 		_skins[key] = skin
 	return _skins[key]
+
+
+func get_rest(bone_name: String) -> Transform3D:
+	for bone: Dictionary in header["bones"]:
+		if bone["name"] == bone_name:
+			return rest_of(bone)
+	return Transform3D.IDENTITY
 
 
 static func rest_of(bone: Dictionary) -> Transform3D:

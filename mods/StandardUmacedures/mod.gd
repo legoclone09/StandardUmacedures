@@ -9,6 +9,7 @@ const CIGARETTE_END := Vector3(0.0095, 1.7238, 0.0907) # end held in the lips, i
 const TAG := "[StandardUmacedures]"
 const RIG := "StandardUmaceduresRig"               # original-proportion skeleton, added under the game's skeleton
 const HAIR := "StandardUmaceduresHair"
+const LOOSE := "StandardUmaceduresLoose" # hair accessories on their way to the floor
 const DRUNK := "StandardUmaceduresDrunk" # the face of someone who had too much beer
 const META_MESH := "roster_mesh_backup"    # vanilla head [mesh, skin, skeleton path]
 const META_CHAR := "roster_character"      # character id currently on the head
@@ -60,6 +61,7 @@ var _loading := -1 # background task
 var _by_top: Dictionary = {} # CosmeticReference -> character Dictionary
 var _by_role: Dictionary = {} # "vip" | "hostage" -> character Dictionary
 var _names := {} # the game's own lists of names, before a hostage's was put in
+var _helmets: Array[Node3D] = [] # just shot off, and not yet given to anyone
 var _named: Array[int] = [] # hostages who go by their character's name
 
 
@@ -198,6 +200,8 @@ func _on_node_added(node: Node) -> void:
 		_name_hostages()
 	elif node is WalletDocument:
 		_correct_paper(node)
+	elif node.name == &"effect_spawner" and node.has_signal(&"effect_spawned"):
+		node.connect(&"effect_spawned", _on_effect_spawned)
 
 
 ## The game picks a name for everyone who isn't a player from its lists, by their number. This puts the character's
@@ -337,6 +341,53 @@ func _on_helmet_changed(worn: bool, rig: Skeleton3D) -> void:
 			for character: Dictionary in _all():
 				if character["id"] == rig.get_meta(META_CHAR, ""):
 					_show_accessories(mesh, character, worn)
+	if not worn and hide_helmet and accessories_show_helmet:
+		_throw_accessories(rig)
+
+
+## The game uses the same flying helmet again later, perhaps for someone without a character.
+func _on_effect_spawned(effect: Node3D, _id := "") -> void: # the game leaves the second one out
+	if effect.get("id") != "helmet_gib":
+		return
+	var old := effect.get_node_or_null("rigidbody/" + LOOSE)
+	if old != null:
+		old.free()
+	_helmets.append(effect)
+	await get_tree().create_timer(0.5).timeout
+	_helmets.erase(effect)
+
+
+## Draws the character's hair accessories on the helmet the game sends flying, instead of the helmet. Only the picture
+## changes: the body that flies, its shape and its weight stay the game's own.
+func _throw_accessories(rig: Skeleton3D) -> void:
+	var head := rig.global_transform * rig.get_bone_global_pose(rig.find_bone("head"))
+	var helmet: Node3D
+	for other: Variant in _helmets:
+		if is_instance_valid(other) and other.rigidbody.global_position.distance_to(head.origin) < 1.0:
+			if helmet == null or other.rigidbody.global_position.distance_to(head.origin) < helmet.rigidbody.global_position.distance_to(head.origin):
+				helmet = other
+	if helmet == null:
+		return
+	for character: Dictionary in _all():
+		if character["id"] != rig.get_meta(META_CHAR, ""):
+			continue
+		var mesh: ArrayMesh = character["model"].get_mesh("uma_accessories")
+		if mesh == null:
+			return
+		_helmets.erase(helmet)
+		for part in helmet.rigidbody.get_children():
+			if part is MeshInstance3D:
+				part.visible = false
+		var loose := MeshInstance3D.new()
+		loose.name = LOOSE
+		loose.mesh = mesh
+		loose.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+		for i in mesh.get_surface_count():
+			loose.set_surface_override_material(i, _get_material(mesh.surface_get_name(i), character))
+		helmet.rigidbody.add_child(loose)
+		# Exactly where they were on the head. The mesh is made for the resting head, so take that away first.
+		loose.global_transform = head * character["model"].get_rest("head").affine_inverse()
+
 
 
 ## Swaps the face for the drunk one and back. It hangs on the head like the hair does, which stays as it is.

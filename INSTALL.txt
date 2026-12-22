@@ -43,7 +43,7 @@ VIP AND HOSTAGE (automatic, nothing to pick)
 
 GOOD TO KNOW
 - SMOG helmets are hidden. Hats and hair accessories show while the helmet is on and
-  disappear once it has been shot off.
+  fly off when it is shot off.
 - Heads never come off, even when the game counts them as shot off.
 - Someone drunk on beer gets spiral eyes and red cheeks until they sober up.
 
