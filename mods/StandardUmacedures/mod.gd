@@ -195,6 +195,7 @@ func _describe(id: String, model: RefCounted, cfg: ConfigFile) -> Dictionary:
 		"materials": {},
 		"mouth": _vector(model.header.get("mouth")),
 		"cigarette_offset": cfg.get_value(id, "cigarette_offset", Vector3.ZERO),
+		"phone": cfg.get_value(id, "phone", []),
 	}
 
 
@@ -348,6 +349,7 @@ func _use_rig(layer: CosmeticLayer, character: Dictionary) -> void:
 	if rig.get_meta(META_CHAR, "") != character["id"]:
 		rig.set_meta(META_CHAR, character["id"])
 		rig.meshes.clear()
+		rig.phone = character["phone"]
 		rig.follow(mgr.skeleton_manager.RE_skeleton, character["model"], mgr.human, _sway_script)
 	rig.meshes = rig.meshes.filter(func(m: Variant) -> bool: return is_instance_valid(m) and m != layer.mesh_instance)
 	rig.meshes.append(layer.mesh_instance)

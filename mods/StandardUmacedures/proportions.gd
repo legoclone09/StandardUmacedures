@@ -24,11 +24,15 @@ const HANGING := Vector2(0.70, 0.88) # how straight down an empty arm points: re
 const GRIP := 0.7765 # the game's hand is this far down the forearm, in upper arms, for the fist to be around what it holds
 const DRUNK := Vector2(0.4, 0.5) # sober again below the first, drunk from the second; the game's own staggering starts there too
 
+const EARPIECE := Vector3(-0.019, 0.108, 0.0) # on the phone's own model, in the middle of the side that faces the head
+const RAISED := Vector2(0.10, 0.34) # metres between the game's phone and the ear: fully at the ear .. not at all
+
 signal helmet_changed(worn: bool)
 signal face_changed # is_drunk or is_drinking
 
 var sway_strength := 1.0 # 0 = nothing swings
 var own_shadow := true
+var phone: Array = [] # on the head: where the earpiece goes, and where the phone's other end points. Empty = as the game has it
 var meshes: Array[MeshInstance3D] = [] # body, head and hair, for shadows and talking
 var is_drunk := false # on beer
 var is_drinking := false # beer is running down their throat right now
@@ -49,6 +53,7 @@ var _talk := 0.0
 var _severed := {} # severing group -> true once its look is dealt with
 var _proxy: GeometryInstance3D # the game's invisible body that casts everyone's shadow
 
+var _called: Node3D # the phone whose picture is moved to the ear
 var _source: Skeleton3D
 var _human: Node
 var _index := {} # bone (with "_") -> index, the same in both skeletons
@@ -157,6 +162,8 @@ func _update() -> void:
 	var tipsy: bool = is_drunk or _model.header.get("drunk") == true
 	if tipsy or _drunk > 0.0:
 		_loll(game, tipsy)
+	if not phone.is_empty():
+		_hold_phone(game)
 	var out := game.duplicate()
 
 	var at := {"hips": Vector3.ZERO}
@@ -200,6 +207,57 @@ func _loll(game: Dictionary, tipsy: bool) -> void:
 	var body := _turn(game, "shoulders").orthonormalized()
 	var turn := Basis(Vector3.UP, around * _drunk) * Basis(Vector3.BACK, aside * _drunk) * Basis(Vector3.RIGHT, down * _drunk)
 	game["head"].basis = body * turn * body.inverse() * game["head"].basis
+
+
+## The game holds the phone to its own man's cheek. This moves what you see of it, and the hand around it, to the ear of
+## this character. The game only tells the caller about the call, so it goes by how close to the head the phone is.
+func _hold_phone(game: Dictionary) -> void:
+	var item: Node3D = null
+	var side := ""
+	for s: String in ["L", "R"]:
+		var arm: Variant = _human.get("arm%s_manager" % s) if is_instance_valid(_human) else null
+		var held: Variant = arm.get("attached_item") if is_instance_valid(arm) else null
+		if is_instance_valid(held) and held is VipPhone:
+			item = held
+			side = s
+	if item != _called:
+		_put_phone_back()
+	if item == null:
+		return
+	var picture: Node3D = item.vip_phone
+	if not picture.has_meta(&"uma_rest"):
+		picture.set_meta(&"uma_rest", picture.transform)
+	var rest: Transform3D = picture.get_meta(&"uma_rest")
+	# In the left hand the game shows it mirrored.
+	var mirror := Basis.from_scale(Vector3(-1.0 if side == "L" else 1.0, 1.0, 1.0))
+	rest = Transform3D(Basis(rest.basis.y.cross(rest.basis.z), rest.basis.y, rest.basis.z).orthonormalized() * mirror, Vector3(0.04 if side == "L" else -0.04, rest.origin.y, rest.origin.z))
+	picture.set_meta(&"uma_rest", rest)
+	var head := _source.global_transform * Transform3D((game["head"].basis as Basis).orthonormalized(), game["head"].origin)
+	var now := head.affine_inverse() * item.global_transform * rest
+	var up: Vector3 = (phone[0] - phone[1]).normalized()
+	var out := (Vector3.LEFT - up * Vector3.LEFT.dot(up)).normalized()
+	var turn := Basis(out, up, out.cross(up))
+	var wanted := Transform3D(mirror) * Transform3D(turn, phone[0] - turn * EARPIECE)
+	var near := 1.0 - smoothstep(RAISED.x, RAISED.y, (now * EARPIECE).distance_to(wanted * EARPIECE))
+	if near <= 0.0:
+		_put_phone_back()
+		return
+	var move := Transform3D.IDENTITY.interpolate_with(wanted * now.affine_inverse(), near)
+	var hand := "hand_" + side
+	var there := _source.global_transform.affine_inverse() * head
+	game[hand] = there * move * there.affine_inverse() * game[hand]
+	_called = item
+	picture.global_transform = head * move * now
+
+
+func _put_phone_back() -> void:
+	if is_instance_valid(_called) and is_instance_valid(_called.vip_phone):
+		_called.vip_phone.transform = _called.vip_phone.get_meta(&"uma_rest")
+	_called = null
+
+
+func _exit_tree() -> void:
+	_put_phone_back()
 
 
 ## Everything that isn't posing: swinging and shadows by distance, talking, the helmet and severed limbs.
