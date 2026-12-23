@@ -1,13 +1,14 @@
 """Refit a rigged character export to the Standard Procedures skeleton.
-blender --background --factory-startup --python convert.py -- <source.pmx|.fbx|.glb|.gltf> <template.glb> <output folder> [hem follow, 0-1]
+blender --background --factory-startup --python convert.py -- <source.pmx|.fbx|.glb|.gltf> <template.glb> <output folder> [hem follow, 0-1] [where that starts, metres above the hip joints]
 Give the last number (about 0.3) for long closed skirts: the front then rides on the thighs down to the knees and
-hangs from there, instead of letting knees poke through when crouching.
+hangs from there, instead of letting knees poke through when crouching. The second one (0.04) is for skirts that sink into
+the belly then: lower starts further down.
 """
-import bpy, math, re, sys
+import json, bpy, math, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np
-import model_file
+import cutouts, model_file
 from mathutils import Matrix, Vector
 
 # target bone -> (source joint names, next target joint used for the bone's direction)
@@ -24,6 +25,7 @@ for s, j in ("L", "左"), ("R", "右"):
 # Source joints with no equivalent bone: used for shaping, then their weight goes to the listed bones.
 HELPERS = {"clavicle_L": (["左肩", "Shoulder_L"], {"shoulders": 1}), "clavicle_R": (["右肩", "Shoulder_R"], {"shoulders": 1}),
            "neck": (["首", "Neck"], {"shoulders": .5, "head": .5})}
+TORSO = 0.2973  # from hip to chest, the same for every uma before she is scaled to her height
 # The rig has one bone per hand, so fingers are closed into a grip here. Degrees per joint, knuckle first.
 FINGER_CURL = {"Index": (60, 80, 45), "Middle": (65, 85, 45), "Ring": (70, 85, 45), "Pinky": (72, 85, 45)}
 THUMB_AIM = ((.6, .75, -.1), (.55, .4, .6), (.15, .1, 1))  # per joint: towards fingertips, palm, pinky
@@ -43,7 +45,9 @@ TWISTS = {"upper_arm": ((0.05, "upper_arm_twist_0"), (0.4, "upper_arm_twist_1"),
 # Parts that swing in the game (proportions.gd). Collars, sleeves and the like stay put.
 SWAY = {"hair": r"He_Hair", "accessory": r"He_(Acc|Ribbon)|Ea_Acc", "tail": r"Hi_Tail", "skirt": r"(Hi|Wa)_[A-Z]*Skirt|Hi_Hem",
         "cape": r"So_(Mantle|Acc)",  # hangs from a shoulder and stays close to it
-        "coat": r"(Si|Ch)_Jacket|Ch_Mantle", "ribbon": r"(An|Kn|Th|Si|Ch|Hi)_Ribbon|(Hi|Wa|So)_Belt|Ch_(Tie|Hat)|(Ch|Hi)_Acc"}
+        "coat": r"(Si|Ch|Hi|Wa)_Jacket|Ch_(Mantle|Cloak)|(?<=Sp_)Sh_Mantle|(Wa|Ch)_Cloth", "ribbon": r"(An|Kn|Th|Si|Ch|Hi|Wa)_Ribbon|(Hi|Wa|So|Th)_Belt|Ch_(Tie|Hat|Anchor)|(Ch|Hi|Si)_Acc|Th_F[LR]_Acc"}
+# Swinging parts of one outfit that stay put, because they lie flat on it and would sink in: folder/number -> bones.
+STILL = {"casual/1013": r"Ch_Ribbon"}  # Mejiro McQueen's bow
 FREE_ALONE = ("hair", "skirt", "coat", "accessory")  # kinds that may swing with a single bone; others are stiff pieces then
 ACCESSORY = "accessory:"  # prefix of surfaces that can be taken off
 BARE = "bare:"  # prefix of surfaces that are only there while the others are off
@@ -70,6 +74,16 @@ def load(path):
 
 
 def axes(p): return np.c_[p[:, 0], p[:, 2], -p[:, 1]]  # Blender to Godot
+
+
+def tail_shape(labels, rests):
+    """Umamusume's own invisible balls in front of the body that keep the tail outside the clothes, different for every
+    outfit. tail_shapes.json has them by outfit, in metres from the joint; from_site.py adds new ones. rests: Godot axes."""
+    known = json.loads((Path(__file__).resolve().parent / "tail_shapes.json").read_text("utf-8"))
+    outfit = next((m[0] for l in labels if (m := re.search(r"bdy\d{4}_\d\d", l))), None)
+    if outfit not in known: print(f"WARNING: no tail shape for {outfit}; a long dress would hide the tail"); return []
+    size = np.linalg.norm(np.subtract(rests["shoulders"], rests["hips"])) / TORSO
+    return [{"on": on, "at": np.round(np.array(rests[on]) + size * np.array(at), 4).tolist(), "radius": round(float(size * r), 4)} for on, at, r in known[outfit]]
 
 
 def find_chains(src, meshes):
@@ -151,12 +165,17 @@ def extras(path):
     return accessory_vertices(path), tracks
 
 
+BLUE = {}  # surface -> how solid every spot of its picture is (cutouts.py), if it isn't solid everywhere
+
+
 def save_texture(mat, out):
     img = next((l.from_node.image for l in (mat.node_tree.links if mat and mat.node_tree else [])
                 if l.to_socket.name == "Base Color" and l.from_node.type == "TEX_IMAGE" and l.from_node.image), None)
     if not img or not img.size[0]: return "MISSING.png"
     out.mkdir(parents=True, exist_ok=True)
-    file = re.sub(r"[^\w-]", "_", Path(img.name).stem) + ".png"; img.file_format = "PNG"; img.save(filepath=str(out / file))
+    file = re.sub(r"[^\w-]", "_", Path(img.name).stem) + ".png"; source = bpy.path.abspath(img.filepath); blue = cutouts.solid(source) if source else None
+    if blue is not None and (blue < .99).any(): BLUE[mat.name] = blue, source
+    img.file_format = "PNG"; img.save(filepath=str(out / file))
     return file
 
 
@@ -175,7 +194,11 @@ def write_model(out, tpl_path, rig, T, game, names, chains, where, anchors, reac
             # A joint that moves nothing itself is carried like the next one that does.
             w = next((q for q in own[i:] if q.sum() > 0), anchors[k]); w = w / w.sum() if w.sum() > 0 else np.eye(len(w))[names.index("head" if kind in ("hair", "accessory") else "hips")]; k += 1
             top = [int(i) for i in np.argsort(-w)[:3] if w[i] > 0.04]; total = sum(w[i] for i in top)
-            links.append({"at": np.round(axes(where[b][None, :3])[0], 5).tolist(), "carried": {names[i]: round(float(w[i] / total), 3) for i in top}})
+            carried = {names[i]: round(float(w[i] / total), 3) for i in top}
+            # Strings and capes from the chest: a slightly different share would tear a joint loose from the swing of the one before it.
+            if links and len(chain) > 2 and kind in ("ribbon", "coat") and not any("thigh" in n or "shin" in n for n in carried):
+                if sum(min(v, links[-1]["carried"].get(n, 0)) for n, v in carried.items()) > 0.8: carried = links[-1]["carried"]
+            links.append({"at": np.round(axes(where[b][None, :3])[0], 5).tolist(), "carried": carried})
             bones.append({"name": "sway_" + re.sub(r"\W", "_", b), "rest": [1, 0, 0, 0, 1, 0, 0, 0, 1, *links[-1]["at"]]})
         end = where[chain[-1]][:3]; cloud = np.concatenate(reach[chain[-1]]) if reach[chain[-1]] else end[None] - [0, 0, 0.05]
         way = end - where[chain[-2]][:3] if len(chain) > 1 else cloud.mean(0) - end
@@ -198,6 +221,17 @@ def write_model(out, tpl_path, rig, T, game, names, chains, where, anchors, reac
         if best and len(best[1]): limbs[limb] = colour(*best)
     if faces: limbs["skin"] = colour(faces[0][4], np.concatenate([f[3] for f in faces]), np.ones(sum(len(f[3]) for f in faces)))
     header = {"bones": bones, "sway": sway, "limbs": limbs, "tracks": list(tracks), "textures": textures}
+    if any(c["kind"] == "tail" for c in sway): header["tail_shape"] = tail_shape(textures, {b["name"]: b["rest"][9:12] for b in bones})
+    # Surfaces with holes: the mod leaves those spots out. Glass is always in the list if its opacity is known.
+    cut = {l for ss in parts.values() for name, rows in ss.items() if (l := name.removeprefix(ACCESSORY)) in BLUE for r in rows if "_Alpha" in l or cutouts.holes(BLUE[l][0], r["uv"], r["index"]).any()}
+    if cut: header["cut"] = sorted(cut); print("cut out:", *header["cut"])
+    for file in {textures[l] for l in cut}:
+        blue, source = next(BLUE[l] for l in cut if textures[l] == file)
+        for ss in parts.values():
+            for name, rows in ss.items():
+                if "_Alpha" in name and textures[name.removeprefix(ACCESSORY)] == file:
+                    for r in rows: blue = cutouts.glass(blue, name, r["uv"], r["index"])
+        cutouts.save(source, blue, out / file)
     # Where a cigarette sits: towards the left corner of the lips, on the face surface.
     corner, lips = src.data.bones.get("Mouth_middle_L"), src.data.bones.get("Mouth_bottom_01_C")
     if corner and lips and faces:
@@ -222,6 +256,7 @@ def main():
     src_path, tpl_path, out = map(Path, sys.argv[sys.argv.index("--") + 1:][:3])
     options = sys.argv[sys.argv.index("--") + 4:]
     hem_follow = float(options[0]) if options else None
+    hem_top = float(options[1]) if len(options) > 1 else 0.04
     bpy.ops.object.select_all(action="SELECT"); bpy.ops.object.delete()
     rig, tpl_meshes = load(tpl_path)
     for o in tpl_meshes: bpy.data.objects.remove(o)
@@ -326,7 +361,8 @@ def main():
     loose = {b.name for b in src.data.bones if b.name not in owner and (target_of(b) in ("hips", "tummy") or PHYSICS.match(b.name) and target_of(b) in ("midsection", "shoulders"))}
     physics = {n for n in loose if PHYSICS.match(n)}
     to_rig = np.array(rig.matrix_world.inverted())
-    chains, gives = shorten(find_chains(src, meshes), src.data.bones)
+    still = STILL.get(f"{src_path.parent.name}/{src_path.name[:4]}")
+    chains, gives = shorten([c for c in find_chains(src, meshes) if not still or not re.search(still, c[1][0])], src.data.bones)
     sway = [n for _, chain in chains for n in chain]
     where = {n: np.array(fit[target_of(src.data.bones[n])] @ (src.matrix_world @ src.data.bones[n].head_local)) for n in sway}
     anchors = np.zeros((len(sway), len(JOINTS) + 2 * sum("twist" in b for steps in TWISTS.values() for _, b in steps))); reach = {n: [] for n in sway}
@@ -377,7 +413,7 @@ def main():
         placed = (np.array(rig.matrix_world) @ np.c_[co, np.ones(n)].T).T
         # Loose cloth bends at the same height as the body under it; otherwise a jacket hung from the chest sinks
         # into a shirt that is attached to the hips.
-        solid = (simulated.sum(1) == 0) & (W[:, :4].sum(1) > 0.5) & (cloth == 0)
+        solid = (simulated.sum(1) == 0) & (W[:, :4].sum(1) > 0.5) & (cloth == 0) & ~(swing[:, ["Sh_Mantle" in b for b in sway]] > 0).any(1)  # a jacket over the shoulders isn't the body
         if solid.sum() > 50 and simulated.any():
             z = placed[solid, 2]; share4 = W[solid, :4] / W[solid, :4].sum(1, keepdims=True)
             grid = np.arange(z.min(), z.max(), 0.01)
@@ -391,7 +427,7 @@ def main():
         follow = cloth * SKIRT_FOLLOW * np.clip((T["thigh_L"].z - placed[:, 2]) / 0.3, 0, 1)
         if hem_follow is not None:
             hip, knee = T["thigh_L"].z, T["shin_L"].z
-            drape = np.interp(placed[:, 2], (knee - 0.2, knee, hip - 0.06, hip + 0.04), (hem_follow, 1, 1, 0))
+            drape = np.interp(placed[:, 2], (knee - 0.2, knee, hip + hem_top - 0.1, hip + hem_top), (hem_follow, 1, 1, 0))
             front = np.clip(0.75 - (placed[:, 1] - T["thigh_L"].y) / 0.2, 0.25, 1)
             follow = cloth * drape * front
         left = np.clip(placed[:, 0] / 0.16 + 0.5, 0, 1)
@@ -453,6 +489,14 @@ def main():
                     corners = placed[li[part], :3]; area = np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
                     samples.setdefault(label, []).append((uv[part].mean(1), W[li[part]].mean(1), area))
                 if "face" in name: faces.append((point, axes(no[c]), part.shape[0], uv[c], label))
+    if hem_follow is not None:  # a belt or pouch on one side would hold the skirt back there, so both sides follow the thigh that has more
+        l, r = names.index("thigh_L"), names.index("thigh_R"); flip = np.arange(anchors.shape[1]); flip[[l, r]] = r, l
+        for i, b in enumerate(sway):
+            m = re.search(r"(.*Skirt\d*_[FB]?)(L+)(_\d+)$", b); k = sway.index(o) if m and (o := m[1] + "R" * len(m[2]) + m[3]) in sway else None
+            if k is None or not anchors[i].sum() or not anchors[k].sum(): continue
+            a, c = anchors[i] / anchors[i].sum(), anchors[k] / anchors[k].sum()
+            if a[l] > c[r]: anchors[k] = a[flip]
+            else: anchors[i] = c[flip]
     base_names = names + [f"{b}_{s}" for s in "LR" for steps in TWISTS.values() for _, b in steps if "twist" in b]
     write_model(out, tpl_path, rig, T, game, base_names, chains, where, anchors, reach, parts, textures, samples, faces, src, fit, tracks)
     print(f"CONVERTED scale={size:.3f} unweighted_vertices={unweighted} -> {out}")

@@ -112,8 +112,19 @@ def write_pmx(path, title, vertices, faces, textures, materials, bones, morphs):
     out += struct.pack("<iii", 0, 0, 0); path.write_bytes(out)
 
 
+def note_tail_shape(body):
+    """Writes down what keeps the tail outside this outfit, for convert.py."""
+    file = Path(__file__).resolve().parent / "tail_shapes.json"; known = json.loads(file.read_text("utf-8"))
+    outfit = re.search(r"bdy\d{4}_\d\d", body.info["sources"]["body"])[0]; on = {"Hip": "hips", "Chest": "shoulders"}
+    found = [[on[c["path"].split("/")[-1]], [round(v, 4) + 0.0 for v in c["offset"]], round(c["radius"], 4)] for c in body.info["springs"]["collisions"] if re.fullmatch("Col_B_(Hip|Chest)_Tail", c["name"])]
+    if not found: return print(f"WARNING: no tail shape in {body.folder}")
+    known[outfit] = found
+    file.write_text("{\n" + ",\n".join(f'"{k}": {json.dumps(v)}' for k, v in sorted(known.items())) + "\n}\n", encoding="utf-8", newline="\n")
+
+
 def main():
     args = sys.argv[sys.argv.index("--") + 1:]; out = Path(args[0]); head = Site(args[1]); body = Site(args[2]) if len(args) > 2 else head
+    note_tail_shape(body)
     pictures = out.parent / "Texture2D"; pictures.mkdir(parents=True, exist_ok=True)
     grow = head.info["heightScale"] / .08; to = lambda p: np.c_[p[:, 0], p[:, 1], -p[:, 2]]  # metres to MMD units
     if body is not head:
@@ -145,7 +156,8 @@ def main():
         if "_eye" in name: file = pictures / f"tex_{name[4:]}_site.png"; eye_picture(s, m, file)
         else:
             source = (s.folder / m["textures"]["main"]).resolve(); file = pictures / source.name
-            if not file.is_file(): shutil.copyfile(source, file)
+            for f in (source, source.with_name(source.name.replace("_diff.", "_base."))):  # the second one has the holes in lace (cutouts.py)
+                if f.is_file() and not (pictures / f.name).is_file(): shutil.copyfile(f, pictures / f.name)
         t = "Texture2D/" + file.name
         if t not in textures: textures.append(t)
         materials.append((label, textures.index(t), p["faces"].size)); rows.append((s, p, first))

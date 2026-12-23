@@ -14,6 +14,7 @@ MAKING THE INSTALL ZIP (run inside StandardUmacedures, after committing)
 .gitattributes lists what stays out of it.
 
 ADDING A CHARACTER (run from the main Mod folder; Blender and its own Python do the work)
+ADDING_AN_UMA.md has the full process, with every command, the quality checks and a checklist. In short:
 1. Export the character from UmaViewer as .pmx into a folder inside Models, with its textures.
    Keep the character number at the start of the file name.
    For hair without accessories, also put the "Hot Spring Yukata" head in
@@ -24,20 +25,21 @@ ADDING A CHARACTER (run from the main Mod folder; Blender and its own Python do 
    Add 0.1 to 0.3 at the end for long closed skirts.
 3. Check:  <Blender's python> StandardUmacedures\tools\check.py <work folder>\converted\<id> <the same .glb>
 4. Pack:   <Blender's python> StandardUmacedures\tools\pack.py StandardUmacedures\mods\StandardUmacedures <work folder>\converted\<id>
-5. Add a section to roster.cfg with name and an unused top, then copy the mod folder to the game.
+5. Add a section to roster.cfg with name, outfit, description, team and an unused code, and the uma's round picture
+   to portraits. Then copy the mod folder to the game.
 
 CHARACTERS FROM uma.cleista.cc INSTEAD OF UMAVIEWER (how Forever Young was made)
-Save model.glb, model.json and the ..._diff.webp and ..._eyehi pictures of the character's folder (such as 1138_00)
+Save model.glb, model.json and the ..._diff.webp, ..._base.webp and ..._eyehi pictures of the character's folder (such as 1138_00)
 into Models\site. For a shared outfit also save its body_... folder and the picture in _costume_textures. Then:
    blender --background --factory-startup --python StandardUmacedures\tools\from_site.py --
        Models\racewear\<number>_<name>.pmx Models\site\<number>_00 [Models\site\<body folder>]
 That writes the .pmx, and steps 2 to 5 above work as usual. The bare head is the folder parts_<number>_80.
 
 VIP AND HOSTAGE (Tazuna Hayakawa and Light Hello)
-A section in roster.cfg with role="vip" or role="hostage" instead of top dresses whoever has that role.
+A section in roster.cfg with role="vip" or role="hostage" instead of team and code dresses whoever has that role.
 The hostage also goes by the name in their section, wherever the game shows it.
 middle_name="" in that section leaves out the Russian patronymic on the papers in the wallet; a name there replaces it.
-Such a character has no spot in Customize. enabled=false turns one off again.
+Such a character can't be picked in Customize. enabled=false turns one off again.
 Light Hello's spiral eyes, blush and smile come from one extra step between 2 and 4:
    <Blender's python> StandardUmacedures\tools\drunk.py <work folder>\converted\light_hello
        "Models\npc\9008_Light Hello.pmx" Models\npc\Texture2D\tex_eff_chr_emo_eye_000.png
@@ -54,11 +56,19 @@ The same step with the word sometimes at the end gives any other character a sec
 It also makes the face for while they are drinking, with the game's own >< eyes (tex_eff_chr_emo_eye_002.png, next to
 the spiral). The mod shows the drunk one from a quarter bottle of beer until they have sobered up. drunk_look=false in roster.cfg turns it off.
 
-HAIR ACCESSORIES THAT FLY OFF (SMOG outfits only)
+HAIR ACCESSORIES THAT FLY OFF (both outfits of umas on SMOG; Zelenomash has no helmets)
 After packing, this cuts them out of the finished models and writes new ones into an output folder; copy those back:
    blender --background --factory-startup --python StandardUmacedures\tools\loose.py --
-       StandardUmacedures\mods\StandardUmacedures\characters <output folder> Models <id>_racewear
+       StandardUmacedures\mods\StandardUmacedures\characters <output folder> Models <id>_casual <id>_racewear
 Without it the game's green helmet flies off instead. Look at the result: hair with the colours of a hat needs an exception.
+
+LACE, CHAINS AND GLASSES
+The ..._base picture next to a ..._diff one says where cloth has holes and how clear glass is. convert.py uses it by
+itself (cutouts.py), so save it along with the others.
+
+TAILS OUTSIDE THE CLOTHES
+tail_shapes.json holds Umamusume's own invisible shapes that keep the tail outside each outfit. from_site.py adds new
+ones, and convert.py puts them in the model.
 
 SHINE THAT DISAPPEARS WITH THE ACCESSORIES (so far only T.M. Opera O's racewear)
 Some exports have the hair's shine baked into the picture. tools\shine.py puts it on the bare hair too; use its picture

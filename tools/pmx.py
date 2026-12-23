@@ -5,6 +5,11 @@ from pathlib import Path
 SCALE = 0.08  # MMD units to metres
 
 
+# Squares of a lining that are split along the other diagonal than the cloth over them, so a corner comes through it:
+# material -> the middles of the two triangles on the picture, from its bottom left corner.
+RESPLIT = {"mtl_bdy1089_00": [((.458, .075), (.449, .085))]}  # Cheval Grand's cape
+
+
 class Reader:
     def __init__(self, data): self.d, self.o = data, 0
     def u(self, fmt):
@@ -81,6 +86,14 @@ def load_pmx(path):
         if key not in best or facing(i) > facing(best[key]): best[key] = i
     if len(best) < len(keep): print(f"removed {len(keep) - len(best)} duplicate faces")
     keep = sorted(best.values())
+
+    for name, _ in mats:
+        for spots in RESPLIT.get(name, ()):
+            middle = lambda i: Vector([sum(uvs[k][c] for k in faces[i]) / 3 for c in (0, 1)])
+            i, j = (min((q for q in keep if mats[face_mat[q]][0] == name), key=lambda q: (middle(q) - Vector(at)).length) for at in spots)
+            a = next(k for k in faces[i] if k not in faces[j]); b = next(k for k in faces[j] if k not in faces[i])
+            k = faces[i].index(a); c, d = faces[i][k - 2], faces[i][k - 1]  # a, c, d and b, d, c become a, c, b and a, b, d
+            faces[i], faces[j] = (a, c, b), (a, b, d); print(f"split a square of {name} the other way")
 
     arm = bpy.data.armatures.new("pmx_rig"); rig = bpy.data.objects.new("pmx_rig", arm)
     bpy.context.collection.objects.link(rig); bpy.context.view_layer.objects.active = rig

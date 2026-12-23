@@ -1,8 +1,8 @@
 STANDARD UMACEDURES for Standard Procedures
 ===========================================
-Turns 20 outfits into Umamusume characters. It only changes how things look on your own PC:
+Adds 32 Umamusume with 63 outfits, picked in Customize. It only changes how things look on your own PC:
 hitboxes, armour and stats stay the same. Only people who install it see the characters.
-Everyone with the same version sees the same character on the same top. Made for Windows.
+Everyone with the same version sees the same characters. Made for Windows.
 
 INSTALL
 1. Close the game.
@@ -15,8 +15,10 @@ INSTALL
        [autoload]
        ModLoader="*res://mods/modloader.gd"
    (If yours already has an [autoload] line, just put the ModLoader line under it.)
-4. If you have the separate AgnesTachyon mod, delete mods\AgnesTachyon. Both change the same top.
-5. Start the game > Customize > ZELENOMASH or SMOG > pick a top from the list below > APPLY CHANGES.
+4. If you have the separate AgnesTachyon mod, delete mods\AgnesTachyon. The two get in each other's way.
+5. Start the game > Customize > ZELENOMASH or SMOG > pick an uma from the list on the right,
+   then her outfit > APPLY CHANGES. You pick one for each team.
+   If you are in a lobby, the others see it after you leave and join again, just like with clothes.
 
 It should end up like this:
    Standard Procedures\Standard_Procedures.exe
@@ -24,27 +26,30 @@ It should end up like this:
    Standard Procedures\mods\modloader.gd
    Standard Procedures\mods\StandardUmacedures\mod.gd
 
-WHO IS WHERE (each character has the same spot in both lists; the original top is shown here)
-   Spot  Character        ZELENOMASH: casual     SMOG: racewear (Uniform Jacket ...)
-   1     Vodka            Leather Jacket (A)     Vera-M (A)
-   2     T.M. Opera O     Leather Jacket (B)     Vera-M (B)
-   3     Narita Brian     Leather Jacket (C)     Kaskad-0 (A)
-   4     Agnes Tachyon    Leather Jacket (D)     Kaskad-0 (B)
-   5     Still in Love    Jacket (A)             Life Vest (A)
-   6     Symboli Kris S   Jacket (B)             Life Vest (B)
-   7     Jungle Pocket    Jacket (C)             BZh-SN 61 (A)
-   8     Nakayama Festa   Denim Jacket (A)       BZh-SN 61 (B)
-   9     Sirius Symboli   Denim Jacket (B)       Kora-1M (A)
-   10    Forever Young    Track Jacket (A)       Kora-1M (B)
+WHO IS ON WHICH TEAM
+   ZELENOMASH (umas based on stallions)
+      T.M. Opera O, Narita Brian, Agnes Tachyon, Symboli Kris S, Jungle Pocket, Nakayama Festa,
+      Sirius Symboli, Forever Young, Stay Gold, Mr. C.B., Fenomeno, Gold Ship, Orfevre,
+      Cheval Grand, Kitasan Black, Mejiro McQueen, Special Week, Oguri Cap, Silence Suzuka
+   SMOG (umas based on mares)
+      Vodka, Still in Love, Daiwa Scarlet, Daring Tact, Marche Lorraine, Lucky Lilac, Curren Chan,
+      Aston Machan, Loves Only You, Verxina, Vivlos, Gentildonna, Almond Eye
+Everyone has a casual outfit and racewear, except Fenomeno, who only has racewear.
+Forever Young and Marche Lorraine have no casual clothes in Umamusume, so theirs is the winter tracksuit.
+
+THE CLOTHES ON THE LEFT
+All of the game's own clothes are there as usual. Players without the mod see you in those.
+REMOVE UMA makes you a normal person again for everyone.
 
 VIP AND HOSTAGE (automatic, nothing to pick)
    Tazuna Hayakawa  is the VIP in VIP mode
    Light Hello      is the hostage in Hostage mode
 
 GOOD TO KNOW
-- SMOG helmets are hidden. Hats and hair accessories show while the helmet is on and
-  fly off when it is shot off.
-- Heads never come off, even when the game counts them as shot off.
+- An uma's helmet is hidden. On SMOG, hats and hair accessories show while the helmet is on and
+  fly off when it is shot off. Zelenomash has no helmets, so theirs stay on.
+- Heads, arms and legs never come off, even when the game counts them as shot off. The arm or leg still
+  doesn't work then, so look for the burst of blood.
 - While drinking beer they squeeze their eyes shut (><) and open their mouth.
 - Someone drunk on beer gets spiral eyes and red cheeks until they sober up.
 
@@ -54,7 +59,7 @@ Open mods\StandardUmacedures\roster.cfg in Notepad, change a value, save, restar
    albedo_tint=0.72         brightness; higher is brighter
    character_shadows=false  the game's original shadows
    drunk_look=false         no >< or spiral eyes from beer
-   enabled=false            in a character's section: gives that top its normal look back
+   enabled=false            in an outfit's section: takes it off your list, and whoever picked it looks normal to you
 
 NOT WORKING?
 - No characters at all: check that the files are where the list above says, and that
@@ -64,7 +69,7 @@ NOT WORKING?
 
 NEW VERSION
 Delete mods\StandardUmacedures first, then copy the new one in.
-Then pick your character again in Customize: the spots may have changed.
+If your version had characters on tops, pick your uma once in the new list on the right of Customize.
 Everyone in the group should update, or you see different characters on each other.
 
 UNINSTALL

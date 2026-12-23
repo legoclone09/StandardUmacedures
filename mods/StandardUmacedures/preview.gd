@@ -1,9 +1,11 @@
 extends Node
-## Customize only draws the character inside a panel. While one of ours is worn, this draws the same picture up to
-## the edges of the window, behind the buttons. The camera itself stays exactly the game's, so everyone stands in the
-## same place at the same size, and tall ears may end outside the window.
+## Customize only draws the character inside a panel. This draws the same picture up to the edges of the window, behind
+## the buttons. The camera itself stays exactly the game's, so everyone stands in the same place at the same size, and
+## tall ears may end outside the window. It stays that way for the game's own people too: the picture is empty for a
+## moment whenever its size changes, which would blink on every switch.
 
 const HANDLER := &"_on_preview_viewportcontainer_gui_input"
+const HOLD := 3 # frames
 
 var _menu: Node
 var _camera: Camera3D
@@ -12,13 +14,11 @@ var _panel: Control # the game's frame around the picture; it takes over the mou
 var _vanilla := {} # what to put back
 
 
-func _ready() -> void:
-	_camera = get_viewport().get_camera_3d()
-	_picture = get_viewport().get_parent() as SubViewportContainer
-	_menu = _picture
-	while _menu != null and not _menu.has_method("get_camera_pos_offset"):
-		_menu = _menu.get_parent()
-	var known := _camera != null and _menu != null and _menu.has_method(HANDLER) and _picture.stretch and _picture.get_parent() is Control \
+func setup(menu: Node) -> void:
+	_menu = menu
+	_camera = menu.get("ViewportCamera") as Camera3D
+	_picture = menu.get_node_or_null("preview/preview_viewportcontainer") as SubViewportContainer
+	var known := _camera != null and _picture != null and _menu.has_method(HANDLER) and _picture.stretch and _picture.get_parent() is Control \
 		and _camera.projection != Camera3D.PROJECTION_ORTHOGONAL and _camera.keep_aspect == Camera3D.KEEP_HEIGHT
 	set_process(known)
 	if known:
@@ -52,7 +52,20 @@ func _process(_delta: float) -> void:
 	_camera.frustum_offset = Vector2(right - left, above - below) * 0.5 * pixel
 
 
-## Checked every frame, because the window can change size and an older copy of this node may just have cleaned up.
+## When clothes are swapped, the game shows nobody at first and then someone blank. The last picture stays until the new
+## one is complete.
+func hold_picture() -> void:
+	var world := _camera.get_viewport() as SubViewport
+	var before := world.render_target_update_mode
+	if before == SubViewport.UPDATE_DISABLED:
+		return
+	world.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	for i in HOLD:
+		await get_tree().process_frame
+	world.render_target_update_mode = before
+
+
+## Checked every frame, because the window can change size.
 func _enlarge() -> void:
 	if _camera.projection != Camera3D.PROJECTION_FRUSTUM:
 		if _vanilla.is_empty():

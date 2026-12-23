@@ -134,11 +134,14 @@ def drunk_head(surfaces, pmx, mood=SMILE, keep=KEEP, picture=SPIRAL, wide=WIDE, 
     face = next(s for s in surfaces if "_face" in s["name"]); pieces = connected(np.asarray(face["index"]).reshape(-1, 3), face["pos"])
     closed, size = game_shape(surfaces, pmx, HIDDEN)
     if mouth: closed = [a + b for a, b in zip(closed, game_shape(surfaces, pmx, mouth)[0])]
+    moves = np.abs(face["shapes"]["brow_raiser"]).max(1) > .001
+    calm = face["pos"]
     for s, sunk in zip(surfaces, closed):
         s["pos"] = s["pos"] + sum((w * s["shapes"][t] for t, w in mood.items() if t in s["shapes"]), np.zeros_like(s["pos"])) + sunk
         s["shapes"] = {t: s["shapes"][t] * w for t, w in keep.items() if t in s["shapes"]}
+    if mouth: tongue_in(face, calm)
     near = face["pos"][np.asarray(face["index"]).reshape(-1, 3)]; half = wide / 2 * size
-    lift_brows(surfaces, face, mids, half, picture); parts = []
+    lift_brows(surfaces, face, moves, mids, half, picture); parts = []
     for mid in mids:  # a round grid on each eye that follows the skin
         rings, steps = 8, 28; r = np.r_[0, np.repeat(np.arange(1, rings + 1) / rings, steps)]; a = np.r_[0, np.tile(np.arange(steps) / steps * 2 * np.pi, rings)]
         disc = np.c_[np.cos(a) * r, np.sin(a) * r]; at = mid[:2] + disc * half; z = front(at, near); ok = np.isfinite(z)
@@ -158,9 +161,24 @@ def drunk_head(surfaces, pmx, mood=SMILE, keep=KEEP, picture=SPIRAL, wide=WIDE, 
     turn_covers(face, pieces); return surfaces, face
 
 
-def lift_brows(surfaces, face, mids, half, picture):
+def tongue_in(face, calm):
+    """Pushes the inside of the mouth back where it comes a little through the skin around an open mouth (Vivlos' tongue in Mouth_32)."""
+    f = np.asarray(face["index"]).reshape(-1, 3); p = face["pos"] = face["pos"].copy(); inside = np.zeros(len(p), bool)
+    may = np.nonzero((calm[:, 1] < calm[:, 1].min() + .45 * np.ptp(calm[:, 1])) & (np.abs(calm[:, 0]) < .045) & (calm[:, 2] > 0))[0]
+    inside[may] = front(calm[may, :2], calm[f]) - calm[may, 2] > .002; inner, skin = f[inside[f].all(1)], f[~inside[f].any(1)]
+    mix = np.array([(3, 0, 0), (0, 3, 0), (0, 0, 3), (1, 1, 1), (1.5, 1.5, 0), (0, 1.5, 1.5), (1.5, 0, 1.5), (2, .5, .5), (.5, 2, .5), (.5, .5, 2)]) / 3; moved = np.zeros(len(p), bool)
+    for _ in range(4):
+        at = np.einsum("kc,tcx->tkx", mix, p[inner]); out = at[..., 2] - front(at.reshape(-1, 3)[:, :2], p[skin]).reshape(at.shape[:2]) + .0006
+        far = np.where(out < .003, out, 0).max(1); back = np.zeros(len(p))  # more than that is something else, such as the neck
+        for k in range(3): np.maximum.at(back, inner[:, k], far)
+        p[:, 2] -= back; moved |= back > 0
+    if moved.any(): print(f"{moved.sum()} points of the inside of the mouth pushed back behind the skin")
+
+
+def lift_brows(surfaces, face, moves, mids, half, picture):
     """Moves the eyebrows up along the forehead, both the same, if they would touch the pictures on the eyes."""
-    brows = next(s for s in surfaces if "_mayu" in s["name"]); short = [0]
+    # Not everyone has a second copy of them to show through the hair (Fenomeno). Then take the ones on the face, which brow shapes move.
+    brows = next((s for s in surfaces if "_mayu" in s["name"]), {"pos": face["pos"][moves]}); short = [0]
     for mid in mids:
         p = brows["pos"][brows["pos"][:, 0] * mid[0] > 0]; x = (p[:, 0] - mid[0]) / half; p, x = p[np.abs(x) < .95], x[np.abs(x) < .95]
         top = np.interp(x * (-.5 if mid[0] < 0 else .5) + .5, *SQUEEZE_TOP, left=-9, right=-9) if picture == SQUEEZE else np.sqrt(np.maximum(.95 ** 2 - x ** 2, 0))

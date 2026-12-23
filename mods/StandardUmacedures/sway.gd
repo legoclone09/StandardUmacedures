@@ -19,7 +19,41 @@ const WARM := 8
 const SETTLE := 120 # steps to find the resting shape of a new outfit
 const LAG := 0.04 # seconds of smoothing, twice
 const LEG := 0.04 # thickness of the legs that skirts, coats and tails bump into; the rest is each chain's own
+const LEAN := Vector2(50.0, 80.0) # degrees: up to the first, a tail makes up for hips that lean back; beyond the second, someone is lying down
 const LEGS := [["thigh_L", "shin_L"], ["thigh_R", "shin_R"], ["shin_L", "foot_L"], ["shin_R", "foot_R"]]
+
+## Where a number of things are and how they are turned. A bone's turn is always compared to how it rests.
+class Places:
+	var at: PackedVector3Array = []
+	var turn: Array[Quaternion] = []
+
+	func _init(count: int) -> void:
+		at.resize(count)
+		turn.resize(count)
+		turn.fill(Quaternion.IDENTITY)
+
+	func copy(from: Places) -> void:
+		at = from.at.duplicate()
+		turn.assign(from.turn)
+
+	func blend(to: Places, weight: float) -> void:
+		var to_at := to.at
+		var to_turn := to.turn
+		for i in at.size():
+			at[i] = at[i].lerp(to_at[i], weight)
+			turn[i] = turn[i].slerp(to_turn[i], weight)
+
+
+## A swinging bone that belongs to several body bones, or that turns by itself.
+class Cloth:
+	var slot: int # its number among the swinging bones
+	var hangs := false # from the swinging bone before it, slot - 1 ..
+	var clings := false # .. which isn't cloth like this
+	var bodies: PackedInt32Array
+	var from: PackedVector3Array # for each of those: the way to this joint, at rest
+	var shares: PackedFloat32Array
+	var is_tail := false
+
 
 var strength := 1.0
 var active := false: set = _set_active
@@ -28,14 +62,16 @@ var _rig: Skeleton3D
 var _springs: SpringBoneSimulator3D
 var _here := {}            # bone -> index in this skeleton
 var _body: Array[String] = [] # body bones that something hangs from or bumps into
-var _back: Array[Transform3D] = [] # their resting places, inverted
-var _rest: Array[Transform3D] = []
+var _there: PackedInt32Array = [] # their numbers in the visible skeleton
+var _turned: Array[Quaternion] = [] # how they are turned at rest
 var _limb: Array[bool] = []
 var _mine: Array[int] = []   # swinging bones here ..
 var _theirs: Array[int] = [] # .. and in the visible skeleton
 var _plain: Array[Quaternion] = [] # their resting turn
-var _free: Array = [] # cloth between joints: [slot, slot of the bone before or -1, joint position, [[body slot, share], ...]]
-var _base := {} # slot -> turn of such cloth before the springs
+var _cloths: Array[Cloth] = []
+var _clings := false # some of it hangs from a swinging bone that isn't such cloth itself
+var _base: Array[Quaternion] = [] # turns before the springs, here ..
+var _hold: Array[Quaternion] = [] # .. and in the visible skeleton
 var _old: Array[Quaternion] = [] # the last two swings, as turns away from hanging still
 var _now: Array[Quaternion] = []
 
@@ -46,9 +82,12 @@ var _warm := 0 # steps since then
 var _shown: Array[Quaternion] = []
 var _new := true # not seen yet, so it has to appear already at rest
 var _clock := 0.0
-var _soft: Array[Transform3D] = [] # smoothed once; the last one is the whole body's place in the world
-var _softer: Array[Transform3D] = []
-var _goal: Array[Transform3D] = []
+var _seen: Places # the body bones of the last new pose, and at the end the whole body in the world ..
+var _hung: Places # .. and where the cloths are with it
+var _sunk: Places # the same here
+var _soft: Places # smoothed once
+var _softer: Places
+var _goal: Places
 
 
 ## Adds the bones to the rig. rests: bone name (with "_") -> Transform3D; index: name -> bone index in the rig.
@@ -59,6 +98,8 @@ func setup(rig: Skeleton3D, header: Dictionary, rests: Dictionary, index: Dictio
 	for leg: Array in LEGS:
 		_watch(leg[0], rests)
 	var chains := []
+	for shape: Dictionary in header.get("tail_shape", []):
+		_watch(shape["on"], rests)
 	for chain: Dictionary in header["sway"]:
 		var before := ""
 		var names := []
@@ -69,7 +110,8 @@ func setup(rig: Skeleton3D, header: Dictionary, rests: Dictionary, index: Dictio
 				_watch(body, rests)
 			var holder: String = carried.keys()[0]
 			var follows: bool = before != "" and _same(carried, chain["links"][i - 1]["carried"])
-			var free := carried.size() > 1 or (before != "" and not follows)
+			var tail: bool = chain["kind"] == "tail" and before == ""
+			var free := tail or carried.size() > 1 or (before != "" and not follows)
 			var parent := before if before != "" else ("" if free else holder)
 			var slot := _mine.size()
 			var rest := _add(index, rests, bone, parent)
@@ -77,10 +119,17 @@ func setup(rig: Skeleton3D, header: Dictionary, rests: Dictionary, index: Dictio
 			_theirs.append(index[bone])
 			_plain.append(rest.basis.get_rotation_quaternion())
 			if free:
-				var shares := []
+				var cloth := Cloth.new()
+				cloth.slot = slot
+				cloth.hangs = before != ""
+				cloth.clings = cloth.hangs and (_cloths.is_empty() or _cloths[-1].slot != slot - 1)
 				for body: String in carried:
-					shares.append([_body.find(body), float(carried[body])])
-				_free.append([slot, slot - 1 if before != "" else -1, rests[bone].origin, shares])
+					cloth.from.append(rests[bone].origin - rests[body].origin)
+					cloth.bodies.append(_body.find(body))
+					cloth.shares.append(carried[body])
+				cloth.is_tail = tail
+				_cloths.append(cloth)
+				_clings = _clings or cloth.clings
 			before = bone
 			names.append(bone)
 		var tip: Array = chain["tip"]
@@ -90,10 +139,21 @@ func setup(rig: Skeleton3D, header: Dictionary, rests: Dictionary, index: Dictio
 		# The first joints of a chain can be something solid, like a shoulder plate. Those are only carried.
 		names = names.slice(int(chain.get("firm", 0)))
 		chains.append([chain["kind"], names[0], tip_name, names])
+	_base = _plain.duplicate()
+	_hold = _plain.duplicate()
+	for bone in _body:
+		_there.append(index[bone])
+	_seen = Places.new(_body.size() + 1)
+	_soft = Places.new(_body.size() + 1)
+	_softer = Places.new(_body.size() + 1)
+	_goal = Places.new(_body.size() + 1)
+	_hung = Places.new(_cloths.size())
+	_sunk = Places.new(_cloths.size())
 	_springs = SpringBoneSimulator3D.new()
 	add_child(_springs)
 	_springs.modification_processed.connect(_keep)
 	var legs := _add_legs(rests)
+	var behind := _add_tail_shape(header.get("tail_shape", []), rests)
 	_springs.setting_count = chains.size()
 	for i in chains.size():
 		var style: Array = STYLE[chains[i][0]]
@@ -105,6 +165,7 @@ func setup(rig: Skeleton3D, header: Dictionary, rests: Dictionary, index: Dictio
 		_springs.set_gravity(i, style[2])
 		_springs.set_enable_all_child_collisions(i, false)
 		if chains[i][0] in ["skirt", "coat", "tail"]:
+			var solid := legs + behind if chains[i][0] == "tail" else legs
 			# As close as the cloth hangs anyway, so standing still changes nothing.
 			var room := 0.09
 			for bone: String in chains[i][3]:
@@ -112,9 +173,9 @@ func setup(rig: Skeleton3D, header: Dictionary, rests: Dictionary, index: Dictio
 					var at: Vector3 = rests[bone].origin
 					room = minf(room, at.distance_to(Geometry3D.get_closest_point_to_segment(at, rests[leg[0]].origin, rests[leg[1]].origin)))
 			_springs.set_radius(i, maxf(room - LEG, 0.0))
-			_springs.set_collision_count(i, legs.size())
-			for k in legs.size():
-				_springs.set_collision_path(i, k, legs[k])
+			_springs.set_collision_count(i, solid.size())
+			for k in solid.size():
+				_springs.set_collision_path(i, k, solid[k])
 	_still()
 	_await_springs.call_deferred(4)
 
@@ -129,28 +190,30 @@ func _await_springs(rounds: int) -> void:
 		_rig._update()
 
 
-## Call once per frame. out: where the visible body's bones are; root: the visible body's place in the world.
-func follow(out: Dictionary, root: Transform3D, delta: float) -> void:
-	var seen := _bodies(out)
+## Takes in a new pose. out: where the visible body's bones are; up: as seen from there. This runs on any core, so only math
+## in here, and no Basis or Transform3D; pose.gd says why.
+func look(out_at: PackedVector3Array, out_turn: Array[Quaternion], up: Vector3) -> void:
+	var at := _seen.at
+	var turn := _seen.turn
+	for i in _there.size():
+		at[i] = out_at[_there[i]]
+		turn[i] = out_turn[_there[i]]
+	_hang(_seen, up, _hung)
+
+
+## Call once per frame. root: the visible body's place in the world; moved: there was a new pose.
+func follow(root: Transform3D, delta: float, moved: bool) -> void:
 	if active:
-		_swing(seen, root, delta)
+		_seen.at[-1] = root.origin
+		_seen.turn[-1] = root.basis.get_rotation_quaternion()
+		_swing(delta)
 	else:
 		_new = false # from here on it can only ease into swinging
+	if moved or _clings:
+		_put(_rig, _theirs, _hung, _hold)
 	var part := clampf(_clock / STEP, 0.0, 1.0)
-	var places := _places(seen)
-	for item: Array in _free:
-		var before: int = item[1]
-		var place: Transform3D = places[item[0]]
-		if before >= 0:
-			place = (places[before] if places.has(before) else _rig.get_bone_global_pose(_theirs[before])).affine_inverse() * place
-		places[-1 - item[0]] = place # as seen from the bone before
 	for i in _theirs.size():
-		var turn := _old[i].slerp(_now[i], part) if active else Quaternion.IDENTITY
-		if places.has(-1 - i):
-			var place: Transform3D = places[-1 - i]
-			_rig.set_bone_pose(_theirs[i], Transform3D(place.basis * Basis(turn), place.origin))
-		else:
-			_rig.set_bone_pose_rotation(_theirs[i], _plain[i] * turn)
+		_rig.set_bone_pose_rotation(_theirs[i], _hold[i] * _old[i].slerp(_now[i], part) if active else _hold[i])
 
 
 ## Forget all movement, for example after a teleport.
@@ -159,17 +222,15 @@ func start_over() -> void:
 	_new = true
 
 
-func _swing(seen: Array[Transform3D], root: Transform3D, delta: float) -> void:
-	seen = seen.duplicate()
-	seen.append(root.orthonormalized())
+func _swing(delta: float) -> void:
 	if _springs.setting_count == 0 or not _prepared or not _rig.has_seen_pose():
 		return # the springs don't know their settings yet, or the body isn't in its real pose
 	if _fresh:
 		_fresh = false
 		_clock = 0.0
-		_soft = seen.duplicate()
-		_softer = seen.duplicate()
-		_goal = seen.duplicate()
+		_soft.copy(_seen)
+		_softer.copy(_seen)
+		_goal.copy(_seen)
 		_springs.reset()
 		_still()
 		if _new:
@@ -181,12 +242,15 @@ func _swing(seen: Array[Transform3D], root: Transform3D, delta: float) -> void:
 	if delta <= 0.0:
 		return
 	var weight := 1.0 - exp(-delta / LAG)
-	var before := _goal.duplicate()
-	for i in seen.size():
-		_soft[i] = _soft[i].interpolate_with(seen[i], weight)
-		_softer[i] = _softer[i].interpolate_with(_soft[i], weight)
-		# Legs are caught up with, or they would poke through a skirt that reacts late.
-		_goal[i] = _softer[i].interpolate_with(_soft[i], 2.0) if i < _limb.size() and _limb[i] else _softer[i]
+	var before := Places.new(0)
+	before.copy(_goal)
+	_soft.blend(_seen, weight)
+	_softer.blend(_soft, weight)
+	_goal.copy(_softer)
+	for i in _limb.size():
+		if _limb[i]: # legs are caught up with, or they would poke through a skirt that reacts late
+			_goal.at[i] = _softer.at[i].lerp(_soft.at[i], 2.0)
+			_goal.turn[i] = _softer.turn[i].slerp(_soft.turn[i], 2.0)
 	_clock = minf(_clock + delta, STEP * (MOST_STEPS + 0.999))
 	while _clock >= STEP:
 		_clock -= STEP
@@ -197,8 +261,10 @@ func _swing(seen: Array[Transform3D], root: Transform3D, delta: float) -> void:
 
 ## Lets everything sink to where it hangs at rest and stop swinging, all at once. Takes 2 to 5 milliseconds.
 func _settle() -> void:
-	for i in SETTLE:
-		_step(_goal, 1.0)
+	_step(_goal, 1.0)
+	for i in SETTLE - 1: # the body stands still, so only the springs have something to do
+		advance(STEP)
+		notification(NOTIFICATION_UPDATE_SKELETON)
 	_old = _now.duplicate()
 
 
@@ -218,20 +284,16 @@ func _warm_up() -> void:
 		_calm = []
 
 
-func _step(before: Array[Transform3D], part: float) -> void:
-	var body: Array[Transform3D] = []
+func _step(before: Places, part: float) -> void:
+	var body := Places.new(0)
+	body.copy(before)
+	body.blend(_goal, part)
 	for i in _body.size():
-		body.append(before[i].interpolate_with(_goal[i], part))
-		set_bone_pose(_here[_body[i]], body[i])
-	global_transform = before[-1].interpolate_with(_goal[-1], part)
-	var places := _places(body)
-	for item: Array in _free:
-		var parent: int = item[1]
-		var place: Transform3D = places[item[0]]
-		if parent >= 0:
-			place = (places[parent] if places.has(parent) else get_bone_global_pose(_mine[parent])).affine_inverse() * place
-		set_bone_pose(_mine[item[0]], place)
-		_base[item[0]] = place.basis.get_rotation_quaternion()
+		set_bone_pose_position(_here[_body[i]], body.at[i])
+		set_bone_pose_rotation(_here[_body[i]], body.turn[i] * _turned[i])
+	global_transform = Transform3D(Basis(body.turn[-1]), body.at[-1])
+	_hang(body, body.turn[-1].inverse() * Vector3.UP, _sunk)
+	_put(self, _mine, _sunk, _base)
 	advance(STEP)
 	notification(NOTIFICATION_UPDATE_SKELETON) # now, not at the end of the frame
 
@@ -241,7 +303,7 @@ func _keep() -> void:
 	_old = _now
 	_now = []
 	for i in _mine.size():
-		_now.append((_base.get(i, _plain[i]) as Quaternion).inverse() * get_bone_pose_rotation(_mine[i]))
+		_now.append(_base[i].inverse() * get_bone_pose_rotation(_mine[i]))
 
 
 func _still() -> void:
@@ -258,36 +320,57 @@ func _set_active(value: bool) -> void:
 	active = value
 
 
-## Where the watched body bones are. What hangs from a severed limb stays with the hips.
-func _bodies(out: Dictionary) -> Array[Transform3D]:
-	var list: Array[Transform3D] = []
-	var hips := (out["hips"] as Transform3D).orthonormalized() * _back[0]
-	for i in _body.size():
-		var pose: Transform3D = out[_body[i]]
-		list.append(pose.orthonormalized() if absf(pose.basis.determinant()) > 0.1 else hips * _rest[i])
-	return list
+## Finds where each cloth is before swinging: as seen from the one before it, or else in skeleton space.
+func _hang(body: Places, up: Vector3, places: Places) -> void:
+	var body_at := body.at
+	var body_turn := body.turn
+	var places_at := places.at
+	var places_turn := places.turn
+	var last_at := Vector3.ZERO
+	var last_turn := Quaternion.IDENTITY
+	for k in _cloths.size():
+		var cloth := _cloths[k]
+		var bodies := cloth.bodies
+		var from := cloth.from
+		var shares := cloth.shares
+		var turn := body_turn[bodies[0]]
+		var total := shares[0]
+		var at := (body_at[bodies[0]] + turn * from[0]) * total
+		for i in range(1, bodies.size()):
+			var turned := body_turn[bodies[i]]
+			var share := shares[i]
+			total += share
+			at += (body_at[bodies[i]] + turned * from[i]) * share
+			turn = turn.slerp(turned, share / total)
+		if cloth.is_tail:
+			# The game's people stand with their hips leaning back, which would push the tail between the legs, and their knees bent, so it goes a bit further.
+			var above := turn.inverse() * up
+			var lean := atan2(above.z, above.y)
+			if lean > 0.0:
+				turn *= Quaternion(Vector3.RIGHT, lean * 1.5 * (1.0 - smoothstep(LEAN.x, LEAN.y, rad_to_deg(lean))))
+		if cloth.hangs and not cloth.clings:
+			var back := last_turn.inverse()
+			places_at[k] = back * (at - last_at)
+			places_turn[k] = back * turn
+		else:
+			places_at[k] = at
+			places_turn[k] = turn
+		last_at = at
+		last_turn = turn
 
 
-## Places cloth that belongs to several joints: slot -> place in skeleton space, before swinging.
-func _places(body: Array[Transform3D]) -> Dictionary:
-	var moved: Array[Transform3D] = []
-	var turned: Array[Quaternion] = []
-	if not _free.is_empty():
-		for i in body.size():
-			moved.append(body[i] * _back[i])
-			turned.append(moved[i].basis.get_rotation_quaternion())
-	var places := {}
-	for item: Array in _free:
-		var at := Vector3.ZERO
-		var turn := Quaternion.IDENTITY
-		var total := 0.0
-		for share: Array in item[3]:
-			var k: int = share[0]
-			total += share[1]
-			at += moved[k] * (item[2] as Vector3) * float(share[1])
-			turn = turned[k] if is_equal_approx(total, share[1]) else turn.slerp(turned[k], share[1] / total)
-		places[item[0]] = Transform3D(Basis(turn), at)
-	return places
+## Puts the cloths there in one of the skeletons and keeps their turns.
+func _put(skeleton: Skeleton3D, bones: Array[int], places: Places, turns: Array[Quaternion]) -> void:
+	for k in _cloths.size():
+		var slot := _cloths[k].slot
+		var at := places.at[k]
+		turns[slot] = places.turn[k]
+		if _cloths[k].clings:
+			var before := skeleton.get_bone_global_pose(bones[slot - 1]).affine_inverse()
+			at = before * at
+			turns[slot] = before.basis.get_rotation_quaternion() * places.turn[k]
+		skeleton.set_bone_pose_position(bones[slot], at)
+		skeleton.set_bone_pose_rotation(bones[slot], turns[slot])
 
 
 func _add_legs(rests: Dictionary) -> Array[NodePath]:
@@ -306,6 +389,20 @@ func _add_legs(rests: Dictionary) -> Array[NodePath]:
 	return out
 
 
+## Big balls in front of the body that keep the tail outside the clothes. Every outfit in Umamusume has its own.
+func _add_tail_shape(shapes: Array, rests: Dictionary) -> Array[NodePath]:
+	var out: Array[NodePath] = []
+	for shape: Dictionary in shapes:
+		var at: Array = shape["at"]
+		var ball := SpringBoneCollisionSphere3D.new()
+		_springs.add_child(ball)
+		ball.radius = shape["radius"]
+		ball.bone_name = shape["on"]
+		ball.position_offset = (rests[shape["on"]] as Transform3D).affine_inverse() * Vector3(at[0], at[1], at[2])
+		out.append(_springs.get_path_to(ball))
+	return out
+
+
 static func _same(a: Dictionary, b: Dictionary) -> bool:
 	for bone: String in a.merged(b):
 		if absf(float(a.get(bone, 0.0)) - float(b.get(bone, 0.0))) > 0.03:
@@ -320,8 +417,7 @@ func _watch(bone: String, rests: Dictionary) -> void:
 		return
 	_here[bone] = add_bone(bone)
 	_body.append(bone)
-	_rest.append(rests[bone])
-	_back.append((rests[bone] as Transform3D).affine_inverse())
+	_turned.append(rests[bone].basis.get_rotation_quaternion())
 	_limb.append(bone.begins_with("thigh") or bone.begins_with("shin"))
 	set_bone_rest(_here[bone], rests[bone])
 	set_bone_pose(_here[bone], rests[bone])

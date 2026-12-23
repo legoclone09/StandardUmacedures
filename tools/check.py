@@ -43,8 +43,8 @@ def main():
             if s["index"].min() < 0 or s["index"].max() >= n: errors.append(f"{label} uses a vertex that doesn't exist")
             p = s["pos"][s["index"]]; flat = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])  # clockwise is the front
             if (np.einsum("ij,ij->i", flat, s["nor"][s["index"]].sum(1)) < 0).mean() < 0.6: errors.append(f"{label} is inside out")
-            for t, d in s["shapes"].items():
-                if len(d) != n or np.abs(d).max() > 0.08: errors.append(f"{label} shape {t} is broken")
+            for t, d in s["shapes"].items():  # a crease that waits inside the head until the eyes close may travel far (Mr. C.B.)
+                if len(d) != n or np.abs(d).max() > (0.2 if t.endswith("_closed") else 0.08): errors.append(f"{label} shape {t} is broken")
             if head["textures"].get(s["name"].removeprefix("accessory:"), "MISSING.png") == "MISSING.png": warnings.append(f"{label} has no texture")
     if tris > 40000: warnings.append(f"{tris} triangles is heavy (Agnes has about 15,600)")
     if abs(low) > 0.05: warnings.append(f"lowest point is {low:.3f} m, expected about 0")

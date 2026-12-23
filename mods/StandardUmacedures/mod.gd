@@ -1,9 +1,11 @@
 extends Node
-## Character roster for Standard Procedures: one mod, many characters, one top each (SMOG or Zelenomash).
+## Character roster for Standard Procedures: one mod, many characters, picked in Customize (picker.gd).
 ## Based on the Agnes Tachyon mod. Visual only. Characters are defined in roster.cfg.
+##
+## Who someone picked travels with the outfit the game already sends to everyone. The eye colour slider has steps of
+## 0.01, so the digits after those are free: 0.570012 is eye colour 0.57 and code 12. Too little to change the colour,
+## and people without the mod just see the clothes that were chosen.
 
-const PANTS_REF := preload("res://human/cosmetic_layers/police/pants/p_pants_a_c_REF.tres")
-const PANTS_BANDIT_REF := preload("res://human/cosmetic_layers/bandit/pants/b_jeans_pants_REF.tres")
 const CIGARETTE_REF := preload("res://human/cosmetic_layers/bandit/accessories/b_sigaretka_REF.tres")
 const CIGARETTE_END := Vector3(0.0095, 1.7238, 0.0907) # end held in the lips, in the game's own model
 const TAG := "[StandardUmacedures]"
@@ -16,6 +18,11 @@ const BEER_FACES := { # part of the model -> node on the head
 }
 const META_MESH := "roster_mesh_backup"    # vanilla head [mesh, skin, skeleton path]
 const META_CHAR := "roster_character"      # character id currently on the head
+const META_PICKED := "roster_picked"       # on a person: who they picked when they were dressed
+const TEAMS := {"zelenomash": 1, "smog": 2}
+const EYE_STEP := 0.01
+const CODE_STEP := 0.000001
+const CODES := 999
 const META_CIGARETTE := "roster_cigarette_backup" # vanilla [skin, smoke transform]
 # The gas mask was made for the game's smaller head: size, then shift in metres (left, up, forward).
 const GASMASK_SIZE := 1.25
@@ -75,11 +82,15 @@ var unshaded := false
 var _rig_script: Script
 var _sway_script: Script
 var _preview_script: Script
+var _picker_script: Script
 var _textures: Script
 var _shaders := {} # code -> Shader
 var _invisible: StandardMaterial3D # draws nothing; for accessories that are off
 var _loading := -1 # background task
-var _by_top: Dictionary = {} # CosmeticReference -> character Dictionary
+var _by_id := {} # id -> character Dictionary, in the order of roster.cfg
+var _by_code := {} # code -> character Dictionary; only those you can pick
+var _portraits := {} # uma -> Texture2D
+var _picker: Control # while the Customize screen exists
 var _by_role: Dictionary = {} # "vip" | "hostage" -> character Dictionary
 var _names := {} # the game's own lists of names, before a hostage's was put in
 var _helmets: Array[Node3D] = [] # just shot off, and not yet given to anyone
@@ -97,9 +108,10 @@ func _enter_tree() -> void:
 	_rig_script = load(_mod_dir().path_join("proportions.gd")) as Script
 	_sway_script = load(_mod_dir().path_join("sway.gd")) as Script
 	_preview_script = load(_mod_dir().path_join("preview.gd")) as Script
+	_picker_script = load(_mod_dir().path_join("picker.gd")) as Script
 	_textures = load(_mod_dir().path_join("textures.gd")) as Script
 	var model_script := load(_mod_dir().path_join("model.gd")) as Script
-	if _rig_script == null or _sway_script == null or _preview_script == null or _textures == null or model_script == null:
+	if _rig_script == null or _sway_script == null or _preview_script == null or _picker_script == null or _textures == null or model_script == null:
 		push_error("%s a script is missing; copy the whole mod folder again" % TAG)
 		return
 	_invisible = StandardMaterial3D.new()
@@ -115,7 +127,7 @@ func _enter_tree() -> void:
 
 
 func _all() -> Array:
-	return _by_top.values() + _by_role.values()
+	return _by_id.values()
 
 
 ## Loads every model while the menu is up, so nobody's first appearance stalls the game.
@@ -146,32 +158,23 @@ func _register(id: String, cfg: ConfigFile, model_script: Script) -> void:
 	if role != "":
 		_register_role(id, role, cfg, model_script)
 		return
-	var top_path := String(cfg.get_value(id, "top", ""))
-	var top: CosmeticReference = null
-	if ResourceLoader.exists(top_path):
-		top = load(top_path) as CosmeticReference
-	if top == null:
-		push_error("%s %s: top not found: %s" % [TAG, id, top_path])
+	var team: int = TEAMS.get(String(cfg.get_value(id, "team", "")).to_lower(), 0)
+	var code := int(cfg.get_value(id, "code", 0))
+	if team == 0:
+		push_error("%s %s: team must be zelenomash or smog" % [TAG, id])
 		return
-	if _by_top.has(top):
-		push_error("%s %s: top already used by %s" % [TAG, id, _by_top[top]["id"]])
+	if code < 1 or code > CODES or _by_code.has(code):
+		push_error("%s %s: code must be a number from 1 to %d that nobody else has: %d" % [TAG, id, CODES, code])
 		return
-	var model: RefCounted = model_script.new()
-	if not model.open(id, _disk_dir().path_join("characters").path_join(id), _load_texture):
-		push_error("%s %s: model.umr is missing or damaged" % [TAG, id])
+	var character := _open(id, cfg, model_script)
+	if character.is_empty():
 		return
-	var display := String(cfg.get_value(id, "name", id))
-	var no_patterns: Array[StandardMaterial3D] = []
-	var pants: CosmeticReference = (PANTS_BANDIT_REF if top_path.contains("/bandit/") else PANTS_REF).duplicate()
-	pants.name = "%s (Legs)" % display
-	for ref: CosmeticReference in [pants, top]:
-		for k in [&"pattern_list_1", &"pattern_list_2", &"pattern_list_3", &"pattern_list_4"]:
-			ref.set(k, no_patterns)
-	top.name = display
-	top.description = "Full character replacement. Visual only."
-	top.skin_tone_gore = false
-	top.forced_pants_resource = pants
-	_by_top[top] = _describe(id, model, cfg)
+	character["team"] = team
+	character["code"] = code
+	character["uma"] = id.get_slice("_" + id.get_slice("_", id.get_slice_count("_") - 1), 0) # "narita_brian" of "narita_brian_casual"
+	character["outfit"] = String(cfg.get_value(id, "outfit", "Outfit"))
+	character["description"] = String(cfg.get_value(id, "description", ""))
+	_by_code[code] = character
 
 
 ## The VIP and the hostage: whoever has that part in the round, whatever the game picked for them to wear.
@@ -179,15 +182,17 @@ func _register_role(id: String, role: String, cfg: ConfigFile, model_script: Scr
 	if not role in ["vip", "hostage"] or _by_role.has(role):
 		push_error("%s %s: role is unknown or already taken: %s" % [TAG, id, role])
 		return
+	var character := _open(id, cfg, model_script)
+	if not character.is_empty():
+		_by_role[role] = character
+
+
+func _open(id: String, cfg: ConfigFile, model_script: Script) -> Dictionary:
 	var model: RefCounted = model_script.new()
 	if not model.open(id, _disk_dir().path_join("characters").path_join(id), _load_texture):
 		push_error("%s %s: model.umr is missing or damaged" % [TAG, id])
-		return
-	_by_role[role] = _describe(id, model, cfg)
-
-
-func _describe(id: String, model: RefCounted, cfg: ConfigFile) -> Dictionary:
-	return {
+		return {}
+	_by_id[id] = {
 		"id": id,
 		"name": String(cfg.get_value(id, "name", id)),
 		"middle_name": String(cfg.get_value(id, "middle_name")) if cfg.has_section_key(id, "middle_name") else null,
@@ -197,6 +202,7 @@ func _describe(id: String, model: RefCounted, cfg: ConfigFile) -> Dictionary:
 		"cigarette_offset": cfg.get_value(id, "cigarette_offset", Vector3.ZERO),
 		"phone": cfg.get_value(id, "phone", []),
 	}
+	return _by_id[id]
 
 
 func _role_of(mgr: CosmeticLayerManager) -> String:
@@ -205,9 +211,66 @@ func _role_of(mgr: CosmeticLayerManager) -> String:
 	return "hostage" if mgr.human.get("is_hostage") == true else "vip" if mgr.human.get("is_vip") == true else ""
 
 
-## Who this top turns someone into; empty for the game's own people.
-func _character_for(top: CosmeticLayer, mgr: CosmeticLayerManager) -> Dictionary:
-	return _by_role.get(_role_of(mgr), _by_top.get(top.cosmetic_reference, {}))
+## Who someone is; empty for the game's own people.
+func _character_for(mgr: CosmeticLayerManager) -> Dictionary:
+	if not is_instance_valid(mgr.human):
+		return {}
+	var role := _role_of(mgr)
+	if _by_role.has(role):
+		return _by_role[role]
+	if mgr.human.get("is_in_cosmetic_selector") == true:
+		return _by_code.get(_picker.get_code(mgr.team), {}) if is_instance_valid(_picker) else {}
+	# Looked up once, like the game does with the clothes: their entry is gone when they leave.
+	if not mgr.has_meta(META_PICKED):
+		mgr.set_meta(META_PICKED, _read_pick(mgr.human.id, mgr.team))
+	return _by_code.get(mgr.get_meta(META_PICKED), {})
+
+
+## The code of who this player picked for this team, or 0. The numbers come from other players, so nothing about them is certain.
+func _read_pick(id: int, team: int) -> int:
+	if Globals.get_player_by_id(id) == null or not team in TEAMS.values():
+		return 0
+	var outfit: Variant = Network.lobby_member_preferences.get(id, {}).get("pref_bandit" if team == 1 else "pref_police")
+	return get_pick(outfit.get("pref_eye_colors"), team) if outfit is Dictionary else 0
+
+
+## The code in an eye colour, or 0 if it has none or it is for someone who isn't on this team.
+func get_pick(eye_colour: Variant, team: int) -> int:
+	if not eye_colour is float or not is_finite(eye_colour) or eye_colour < 0.0 or eye_colour > 1.0 + EYE_STEP:
+		return 0
+	var code := roundi((eye_colour - snappedf(eye_colour, EYE_STEP)) / CODE_STEP)
+	return code if _by_code.has(code) and _by_code[code]["team"] == team else 0
+
+
+## The same eye colour, with this code in it. 0 takes the code out.
+static func add_pick(eye_colour: float, code: int) -> float:
+	return snappedf(eye_colour, EYE_STEP) + code * CODE_STEP
+
+
+## Everyone you can pick for a team: uma -> her outfits, in the order of roster.cfg.
+func get_umas(team: int) -> Dictionary:
+	var umas := {}
+	for character: Dictionary in _by_code.values():
+		if character["team"] == team:
+			umas.get_or_add(character["uma"], []).append(character)
+	return umas
+
+
+func get_character(code: int) -> Dictionary:
+	return _by_code.get(code, {})
+
+
+## Umamusume's own round portrait, or null.
+func get_portrait(uma: String) -> Texture2D:
+	if not _portraits.has(uma):
+		var image := Image.new()
+		var err := image.load_webp_from_buffer(FileAccess.get_file_as_bytes(_disk_dir().path_join("portraits").path_join(uma + ".webp")))
+		if err == OK:
+			image.generate_mipmaps()
+		else:
+			push_warning("%s no portrait for %s" % [TAG, uma])
+		_portraits[uma] = ImageTexture.create_from_image(image) if err == OK else null
+	return _portraits[uma]
 
 
 static func _vector(numbers: Variant) -> Variant:
@@ -218,12 +281,29 @@ func _on_node_added(node: Node) -> void:
 	if node is CosmeticLayer:
 		_handle_layer.call_deferred(node)
 		_name_hostages()
+	elif node is CustomizeTab:
+		_add_picker.call_deferred(node)
 	elif node is HostageWallet: # it is there before the outfit, and its papers keep the name they start with
 		_name_hostages()
 	elif node is WalletDocument:
 		_correct_paper(node)
 	elif node.name == &"effect_spawner" and node.has_signal(&"effect_spawned"):
 		node.connect(&"effect_spawned", _on_effect_spawned)
+
+
+func _add_picker(tab: Node) -> void:
+	if is_instance_valid(_picker) or not is_instance_valid(tab) or not tab.is_inside_tree():
+		return
+	var menu := tab.get_parent().get_parent()
+	_picker = _picker_script.new()
+	_picker.preview = _preview_script.new()
+	if not _picker.setup(menu, self):
+		push_error("%s the Customize screen has changed, so nobody can be picked" % TAG)
+		_picker.preview.free()
+		_picker.free()
+		return
+	_picker.preview.setup(menu)
+	menu.add_child(_picker.preview)
 
 
 ## The game picks a name for everyone who isn't a player from its lists, by their number. This puts the character's
@@ -302,7 +382,7 @@ func _handle_layer(layer: CosmeticLayer) -> void:
 			_apply_other(layer, worn)
 		return
 
-	var character := _character_for(layer, mgr)
+	var character := _character_for(mgr)
 	if not character.is_empty():
 		_apply_body(layer, character)
 	for type in [CosmeticReference.TYPES.PANTS, CosmeticReference.TYPES.HEAD, CosmeticReference.TYPES.ACCESSORY]:
@@ -338,21 +418,18 @@ func _use_rig(layer: CosmeticLayer, character: Dictionary) -> void:
 		rig.name = RIG
 		rig.sway_strength = sway
 		rig.own_shadow = character_shadows
-		rig.set_meta(&"tint", Color(albedo_tint, albedo_tint, albedo_tint))
 		rig.helmet_changed.connect(_on_helmet_changed.bind(rig))
 		if drunk_look:
 			rig.face_changed.connect(_show_face.bind(rig))
 		mgr.skeleton_manager.RE_skeleton.add_child(rig)
 		rig.add_to_group(RIG)
-		if mgr.human.get("is_in_cosmetic_selector") == true:
-			rig.add_child(_preview_script.new())
 	if rig.get_meta(META_CHAR, "") != character["id"]:
 		rig.set_meta(META_CHAR, character["id"])
 		rig.meshes.clear()
 		rig.phone = character["phone"]
 		rig.follow(mgr.skeleton_manager.RE_skeleton, character["model"], mgr.human, _sway_script)
 	rig.meshes = rig.meshes.filter(func(m: Variant) -> bool: return is_instance_valid(m) and m != layer.mesh_instance)
-	rig.meshes.append(layer.mesh_instance)
+	rig.add_mesh(layer.mesh_instance)
 	# The game moves the mesh to be a child of its skeleton, next to the rig. The path is right from then on.
 	layer.mesh_instance.skeleton = NodePath("../" + RIG)
 	_show_accessories(layer.mesh_instance, character, rig.has_helmet())
@@ -361,15 +438,15 @@ func _use_rig(layer: CosmeticLayer, character: Dictionary) -> void:
 func _on_helmet_changed(worn: bool, rig: Skeleton3D) -> void:
 	for mesh: Variant in rig.meshes: # may have been deleted since
 		if is_instance_valid(mesh):
-			for character: Dictionary in _all():
-				if character["id"] == rig.get_meta(META_CHAR, ""):
-					_show_accessories(mesh, character, worn)
+			_show_accessories(mesh, _by_id[rig.get_meta(META_CHAR)], worn)
 	if not worn and hide_helmet and accessories_show_helmet:
 		_throw_accessories(rig)
 
 
 ## The game uses the same flying helmet again later, perhaps for someone without a character.
 func _on_effect_spawned(effect: Node3D, _id := "") -> void: # the game leaves the second one out
+	if effect.get("id") == "debris_eye":
+		_hide_eye(effect)
 	if effect.get("id") != "helmet_gib":
 		return
 	var old := effect.get_node_or_null("rigidbody/" + LOOSE)
@@ -378,6 +455,15 @@ func _on_effect_spawned(effect: Node3D, _id := "") -> void: # the game leaves th
 	_helmets.append(effect)
 	await get_tree().create_timer(0.5).timeout
 	_helmets.erase(effect)
+
+
+## The game throws two eyes when it takes a head off, and these heads stay on. It shows the eye again by itself when it
+## uses it for someone else.
+func _hide_eye(eye: Node3D) -> void:
+	for rig: Skeleton3D in get_tree().get_nodes_in_group(RIG):
+		var head := rig.global_transform * rig.get_bone_global_pose(rig.find_bone("head"))
+		if head.origin.distance_to(eye.global_position) < 0.6:
+			eye.visible = false
 
 
 ## Draws the character's hair accessories on the helmet the game sends flying, instead of the helmet. Only the picture
@@ -391,61 +477,56 @@ func _throw_accessories(rig: Skeleton3D) -> void:
 				helmet = other
 	if helmet == null:
 		return
-	for character: Dictionary in _all():
-		if character["id"] != rig.get_meta(META_CHAR, ""):
-			continue
-		var mesh: ArrayMesh = character["model"].get_mesh("uma_accessories")
-		if mesh == null:
-			return
-		_helmets.erase(helmet)
-		for part in helmet.rigidbody.get_children():
-			if part is MeshInstance3D:
-				part.visible = false
-		var loose := MeshInstance3D.new()
-		loose.name = LOOSE
-		loose.mesh = mesh
-		loose.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
-		for i in mesh.get_surface_count():
-			loose.set_surface_override_material(i, _get_material(mesh.surface_get_name(i), character))
-		helmet.rigidbody.add_child(loose)
-		# Exactly where they were on the head. The mesh is made for the resting head, so take that away first.
-		loose.global_transform = head * character["model"].get_rest("head").affine_inverse()
-
+	var character: Dictionary = _by_id[rig.get_meta(META_CHAR)]
+	var mesh: ArrayMesh = character["model"].get_mesh("uma_accessories")
+	if mesh == null:
+		return
+	_helmets.erase(helmet)
+	for part in helmet.rigidbody.get_children():
+		if part is MeshInstance3D:
+			part.visible = false
+	var loose := MeshInstance3D.new()
+	loose.name = LOOSE
+	loose.mesh = mesh
+	loose.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+	for i in mesh.get_surface_count():
+		loose.set_surface_override_material(i, _get_material(mesh.surface_get_name(i), character))
+	helmet.rigidbody.add_child(loose)
+	# Exactly where they were on the head. The mesh is made for the resting head, so take that away first.
+	loose.global_transform = head * character["model"].get_rest("head").affine_inverse()
 
 
 ## Swaps the face for the drinking or drunk one and back. Those hang on the head like the hair does, which stays as it is.
 func _show_face(rig: Skeleton3D) -> void:
 	var wanted := "uma_drink" if rig.is_drinking else "uma_drunk" if rig.is_drunk else ""
-	for character: Dictionary in _all():
-		if character["id"] != rig.get_meta(META_CHAR, ""):
+	var character: Dictionary = _by_id[rig.get_meta(META_CHAR)]
+	if wanted != "" and character["model"].get_mesh(wanted) == null:
+		return
+	var normal: ArrayMesh = character["model"].get_mesh("uma_head")
+	for head: Variant in rig.meshes.duplicate():
+		if not is_instance_valid(head) or head.mesh != normal:
 			continue
-		if wanted != "" and character["model"].get_mesh(wanted) == null:
-			continue
-		var normal: ArrayMesh = character["model"].get_mesh("uma_head")
-		for head: Variant in rig.meshes.duplicate():
-			if not is_instance_valid(head) or head.mesh != normal:
+		for slot: String in BEER_FACES:
+			var face := head.get_node_or_null(NodePath(BEER_FACES[slot])) as MeshInstance3D
+			if face == null and slot == wanted:
+				face = MeshInstance3D.new()
+				face.name = BEER_FACES[slot]
+				face.mesh = character["model"].get_mesh(slot)
+				face.skin = head.skin
+				face.skeleton = NodePath("../../" + RIG)
+				head.add_child(face)
+				rig.add_mesh(face)
+				rig.match_hair()
+			if face == null:
 				continue
-			for slot: String in BEER_FACES:
-				var face := head.get_node_or_null(NodePath(BEER_FACES[slot])) as MeshInstance3D
-				if face == null and slot == wanted:
-					face = MeshInstance3D.new()
-					face.name = BEER_FACES[slot]
-					face.mesh = character["model"].get_mesh(slot)
-					face.skin = head.skin
-					face.skeleton = NodePath("../../" + RIG)
-					head.add_child(face)
-					rig.meshes.append(face)
-					rig.match_hair()
-				if face == null:
-					continue
-				face.visible = slot == wanted
-				for i in face.mesh.get_surface_count() if slot == wanted else 0:
-					var part: String = face.mesh.surface_get_name(i)
-					face.set_surface_override_material(i, _invisible if part == CHEEK and not rig.is_drunk else _get_material(part, character))
-			for i in normal.get_surface_count():
-				var surface := normal.surface_get_name(i)
-				if not surface.contains("hair"):
-					head.set_surface_override_material(i, _invisible if wanted != "" else _get_material(surface, character))
+			face.visible = slot == wanted
+			for i in face.mesh.get_surface_count() if slot == wanted else 0:
+				var part: String = face.mesh.surface_get_name(i)
+				face.set_surface_override_material(i, _invisible if part == CHEEK and not rig.is_drunk else _get_material(part, character))
+		for i in normal.get_surface_count():
+			var surface := normal.surface_get_name(i)
+			if not surface.contains("hair"):
+				head.set_surface_override_material(i, _invisible if wanted != "" else _get_material(surface, character))
 
 
 ## SMOG's helmets don't fit these heads, so hair accessories stand in: on with the helmet, off once it is shot away.
@@ -462,9 +543,7 @@ func _show_accessories(mesh: MeshInstance3D, character: Dictionary, worn: bool) 
 func _worn_character(mgr: CosmeticLayerManager) -> Dictionary:
 	for layer: CosmeticLayer in mgr.get_layers_of_type(CosmeticReference.TYPES.TOP):
 		if not layer.is_queued_for_deletion():
-			var character := _character_for(layer, mgr)
-			if not character.is_empty():
-				return character
+			return _character_for(mgr)
 	return {}
 
 
@@ -631,7 +710,7 @@ func _add_hair(layer: CosmeticLayer, character: Dictionary) -> void:
 	for i in mesh.get_surface_count():
 		hair.set_surface_override_material(i, _get_material(mesh.surface_get_name(i), character))
 	layer.mesh_instance.add_child(hair)
-	rig.meshes.append(hair)
+	rig.add_mesh(hair)
 	rig.match_hair()
 	_show_accessories(hair, character, rig.has_helmet())
 	# The game may still be setting up the head, so copy its settings again two frames later.
@@ -774,7 +853,9 @@ func _get_material(surface: String, character: Dictionary) -> Material:
 		m.render_priority = -1 # before tinted glasses, which are in front of it
 	if surface.contains("_Alpha"): # tinted glass
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.albedo_color.a = 0.7
+		m.albedo_color.a = 1.0 if surface.trim_prefix("accessory:") in character["model"].header.get("cut", []) else 0.7 # its picture knows better
+	elif surface.trim_prefix("accessory:") in character["model"].header.get("cut", []): # holes in lace, chains and hems
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	m.roughness = 0.9
 	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	m.cull_mode = BaseMaterial3D.CULL_BACK if surface.contains("face") or surface.contains("eye") else BaseMaterial3D.CULL_DISABLED
