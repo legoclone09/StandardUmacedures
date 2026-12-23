@@ -13,7 +13,7 @@ A finished character has **two outfits**, casual and racewear, on **one team**, 
 | Cigarette position | `convert.py` |
 | Hair without accessories underneath the normal hair | `convert.py` and the bare head |
 | Drunk face (spiral eyes, blush) and drinking face (>< eyes, open mouth) | `drunk.py` |
-| Compressed textures | `pack.py` |
+| Compressed textures, all of an uma's in one `textures/<uma>.ump` so that repeats are stored once | `pack.py` |
 | Hair accessories that fly off in one piece (umas on SMOG only) | `loose.py` |
 
 ## Rules

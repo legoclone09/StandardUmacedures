@@ -114,6 +114,7 @@ func _enter_tree() -> void:
 	if _rig_script == null or _sway_script == null or _preview_script == null or _picker_script == null or _textures == null or model_script == null:
 		push_error("%s a script is missing; copy the whole mod folder again" % TAG)
 		return
+	_textures.open(_disk_dir().path_join("textures"))
 	_invisible = StandardMaterial3D.new()
 	_invisible.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	_invisible.albedo_color = Color(0.0, 0.0, 0.0, 0.0)
@@ -869,5 +870,5 @@ func _get_material(surface: String, character: Dictionary) -> Material:
 	return m
 
 
-func _load_texture(file: String) -> Texture2D:
-	return _textures.load_texture(_disk_dir().path_join("textures").path_join(file))
+func _load_texture(picture: String) -> Texture2D:
+	return _textures.load_texture(picture)

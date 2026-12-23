@@ -1,15 +1,46 @@
-"""Puts converted characters into a mod folder: characters/<id>/model.umr plus shared textures/<hash>.umt.
-A .umt file is "UMT1", the size of the .dds file (uint32), and the .dds file compressed with zstd.
+"""Puts converted characters into a mod folder: characters/<id>/model.umr, and their pictures in textures/<uma>.ump.
 Usage: python pack.py <mod folder> <converted folder> [<converted folder> ...]    (the folder's name is the character's id)
 
+A .ump file holds all pictures of an uma, both outfits together: many are nearly the same, so they compress much better that
+way. What several umas use is in shared.ump. The file is "UMP1", the size of the list and the unpacked size of the pictures
+(both uint32), the list as JSON ([[name, size], ...]), and then the .dds files one after another, compressed with zstd.
+
 Compressing a picture takes a few seconds, so finished ones are kept in converted/../compressed and reused."""
-import hashlib, json, struct, sys
-from concurrent.futures import ProcessPoolExecutor
+import hashlib, json, re, struct, sys
+from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import model_file
 import zstandard
 from compress import VERSION, compress
+
+
+def read_pack(path):
+    """name -> .dds file"""
+    data = path.read_bytes(); assert data[:4] == b"UMP1", path
+    length, size = struct.unpack_from("<2I", data, 4); at = 0; found = {}
+    pictures = zstandard.ZstdDecompressor().decompress(data[12 + length:], max_output_size=size)
+    for name, count in json.loads(data[12:12 + length]): found[name] = pictures[at:at + count]; at += count
+    return found
+
+
+def write_pack(path, pictures):
+    listing = json.dumps([[name, len(dds)] for name, dds in pictures.items()], separators=(",", ":")).encode(); data = b"".join(pictures.values())
+    path.write_bytes(b"UMP1" + struct.pack("<2I", len(listing), len(data)) + listing + zstandard.ZstdCompressor(level=22).compress(data))
+
+
+def sort_pictures(mod, new):
+    """Every picture that a character in the mod uses goes to its uma's file, and nothing else stays. new: name -> .dds file"""
+    folder = mod / "textures"; folder.mkdir(parents=True, exist_ok=True); users = defaultdict(set); wanted = defaultdict(list)
+    for model in (mod / "characters").glob("*/model.umr"):
+        for name in model_file.read(model)[0]["textures"].values(): users[name].add(re.sub("_(casual|racewear)$", "", model.parent.name))
+    for name in sorted(users): wanted[min(users[name]) if len(users[name]) == 1 else "shared"].append(name)
+    old = {p.stem: read_pack(p) for p in folder.glob("*.ump")}; have = {n: d for pack in old.values() for n, d in pack.items()} | new
+    changed = [uma for uma, names in wanted.items() if sorted(old.get(uma, {})) != names]
+    with ThreadPoolExecutor(8) as pool: list(pool.map(lambda uma: write_pack(folder / f"{uma}.ump", {n: have[n] for n in wanted[uma]}), changed))
+    for uma in old.keys() - wanted.keys(): (folder / f"{uma}.ump").unlink()
+    return changed
 
 
 def pack(mod, sources):
@@ -21,17 +52,14 @@ def pack(mod, sources):
     if todo:
         with ProcessPoolExecutor(8) as pool: names |= zip(todo, pool.map(compress, todo.values(), [kept] * len(todo)))
         index.write_text(json.dumps(names))
-    (mod / "textures").mkdir(parents=True, exist_ok=True)
     for s, (head, meshes) in models.items():
         head["textures"] = {k: names[digest[s / f]].replace(".dds", ".umt") for k, f in head["textures"].items()}; head.pop("meshes")
-        for f in set(head["textures"].values()):
-            if not (mod / "textures" / f).is_file():
-                dds = (kept / f).with_suffix(".dds").read_bytes()
-                (mod / "textures" / f).write_bytes(b"UMT1" + struct.pack("<I", len(dds)) + zstandard.ZstdCompressor(level=22).compress(dds))
         (mod / "characters" / s.name).mkdir(parents=True, exist_ok=True)
         model_file.write(mod / "characters" / s.name / "model.umr", head, meshes)
-    return len(models), len(set(names[d] for d in digest.values())), len(todo)
+    used = {names[d] for d in digest.values()}
+    changed = sort_pictures(mod, {f.replace(".dds", ".umt"): (kept / f).read_bytes() for f in used})
+    return len(models), len(used), len(todo), ", ".join(sorted(changed)) or "none"
 
 
 if __name__ == "__main__":
-    print("%d characters, %d textures (%d newly compressed)" % pack(sys.argv[1], sys.argv[2:]))
+    print("%d characters, %d textures (%d newly compressed), changed picture files: %s" % pack(sys.argv[1], sys.argv[2:]))
