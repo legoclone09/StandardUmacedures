@@ -25,7 +25,7 @@ ADDING_AN_UMA.md has the full process, with every command, the quality checks an
    Add 0.1 to 0.3 at the end for long closed skirts.
 3. Check:  <Blender's python> StandardUmacedures\tools\check.py <work folder>\converted\<id> <the same .glb>
 4. Pack:   <Blender's python> StandardUmacedures\tools\pack.py StandardUmacedures\mods\StandardUmacedures <work folder>\converted\<id>
-5. Add a section to roster.cfg with name, outfit, description, team and an unused code, and the uma's round picture
+5. Add a section to roster.cfg with name, outfit, team and an unused code, and the uma's round picture
    to portraits. Then copy the mod folder to the game.
 
 CHARACTERS FROM uma.cleista.cc INSTEAD OF UMAVIEWER (how Forever Young was made)

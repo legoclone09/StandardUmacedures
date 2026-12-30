@@ -5,7 +5,6 @@ extends VBoxContainer
 
 const TILE := preload("res://main/cosmetic_selector_button.tscn")
 const BUTTON := preload("res://interface/custom_button.tscn")
-const HEADINGS := {1: "Stallions", 2: "Mares"}
 const GREY := Color(0.5, 0.5, 0.5)
 const PORTRAIT := 64.0 # five fit in a row, also next to a scroll bar
 const WIDEST := 660.0
@@ -17,12 +16,10 @@ var preview: Node # preview.gd
 var _chosen := {} # team -> code, 0 = nobody
 var _tiles := {} # team -> {uma: tile}
 var _lists := {} # team -> the list with those tiles
-var _heading: Label
 var _name: Label
 var _note: Label
 var _outfits: FlowContainer
 var _outfit_name: Label
-var _outfit_note: Label
 var _about_outfit: Array[Control] = []
 var _remove: Button
 
@@ -36,21 +33,20 @@ func setup(menu: Control, mod: Node) -> bool:
 		return false
 	name = "StandardUmaceduresPicker"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE # the gaps still turn the character
-	_heading = _add_label()
-	for team: int in HEADINGS:
+	for team: int in _mod.TEAMS.values():
 		_chosen[team] = mod.get_pick(SaveSystem.pref_eye_colors[team - 1], team)
 		_add_umas(team)
 	_name = _add_label()
 	_note = _add_label(GREY)
+	_note.text = "Pick an uma to play as. Without one, you wear the outfit on the left."
 	add_child(HSeparator.new())
 	_outfits = FlowContainer.new()
 	_outfits.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_outfits)
 	_outfit_name = _add_label()
-	_outfit_note = _add_label(GREY)
 	var line := HSeparator.new()
 	add_child(line)
-	_about_outfit = [_outfits, _outfit_name, _outfit_note, line]
+	_about_outfit = [_outfits, _outfit_name, line]
 	_remove = BUTTON.instantiate()
 	_remove.text = "REMOVE UMA"
 	_remove.custom_minimum_size = Vector2(192.0, 32.0)
@@ -152,15 +148,12 @@ func _play_sound() -> void:
 		sound.play()
 
 
-## In the same kind of outfit as before, if this uma has it.
+## In the outfit with the same number as before, if this uma has it.
 func _pick_uma(uma: String) -> void:
-	var outfits: Array = _mod.get_umas(_team())[uma]
+	var umas: Dictionary = _mod.get_umas(_team())
 	var before: Dictionary = _mod.get_character(get_code(_team()))
-	var next: Dictionary = outfits[0]
-	for outfit: Dictionary in outfits:
-		if outfit["outfit"] == before.get("outfit"):
-			next = outfit
-	_pick(next["code"])
+	var number: int = umas.get(before.get("uma"), []).find(before)
+	_pick(umas[uma][clampi(number, 0, umas[uma].size() - 1)]["code"])
 
 
 func _pick(code: int) -> void:
@@ -186,20 +179,18 @@ func _show() -> void:
 	if not visible:
 		return
 	var now: Dictionary = _mod.get_character(get_code(team))
-	_heading.text = HEADINGS[team]
 	for other: int in _lists:
 		_lists[other].visible = other == team
 	for uma: String in _tiles[team]:
 		_tiles[team][uma].button_pressed = uma == now.get("uma")
 	_name.text = now.get("name", "No uma")
-	_note.text = "Pick an uma to play as. Without one, you wear the outfit on the left." if now.is_empty() else "Players without the mod see the outfit on the left."
+	_note.visible = now.is_empty()
 	_remove.disabled = now.is_empty()
 	for part in _about_outfit:
 		part.visible = not now.is_empty()
 	if now.is_empty():
 		return
 	_outfit_name.text = now["outfit"]
-	_outfit_note.text = now["description"]
 	var outfits: Array = _mod.get_umas(team)[now["uma"]]
 	if _outfits.get_meta(&"uma", "") != now["uma"]:
 		_outfits.set_meta(&"uma", now["uma"])

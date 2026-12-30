@@ -191,24 +191,22 @@ Save her round portrait. It is Umamusume's own, and the name of the file must be
 Invoke-WebRequest "https://uma.cleista.cc/export-3d/ui/chara/$Number.webp" -OutFile "$Mod\portraits\$Id.webp" -UseBasicParsing
 ```
 
-Add both outfits to `roster.cfg`, one after the other, behind the last uma of the same team. The list in Customize has the same order.
+Add both outfits to `roster.cfg`, racewear first and casual right after it, behind the last uma of the same team. The list in Customize has the same order.
 
 ```ini
-[new_uma_casual]
-enabled=true
-name="New Uma"
-outfit="Casual"
-description="Her everyday clothes."
-team="zelenomash"
-code=65
-
 [new_uma_racewear]
 enabled=true
 name="New Uma"
 outfit="Racewear"
-description="Her racing outfit."
 team="zelenomash"
 code=66
+
+[new_uma_casual]
+enabled=true
+name="New Uma"
+outfit="Casual"
+team="zelenomash"
+code=65
 ```
 
 The section name must be `<id>_casual` or `<id>_racewear`, the same as the folder in `characters`. Take the codes from

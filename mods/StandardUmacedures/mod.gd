@@ -174,7 +174,6 @@ func _register(id: String, cfg: ConfigFile, model_script: Script) -> void:
 	character["code"] = code
 	character["uma"] = id.get_slice("_" + id.get_slice("_", id.get_slice_count("_") - 1), 0) # "narita_brian" of "narita_brian_casual"
 	character["outfit"] = String(cfg.get_value(id, "outfit", "Outfit"))
-	character["description"] = String(cfg.get_value(id, "description", ""))
 	_by_code[code] = character
 
 
