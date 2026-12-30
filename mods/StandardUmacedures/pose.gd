@@ -14,6 +14,7 @@ const CLOSE := 0.29         # hand distance at which that starts
 const ELBOW_DROP := 0.9     # how much elbows sink while holding something; 0 = straight out as the game does
 const HANGING := Vector2(0.70, 0.88) # how straight down an empty arm points: reach exactly .. relax fully
 const GRIP := 0.7765 # the game's hand is this far down the forearm, in upper arms, for the fist to be around what it holds
+const STRAIGHT := Vector2(0.005, 0.02) # metres that the game's elbow is off a straight line: too little to see which way it points .. enough
 const LIMP := 0.8 # how much a lower leg that the game took off sinks; 0 = as straight as the thigh
 const TWISTS := [ # extra bones that share the roll of the upper arm and of the forearm
 	{"upper_arm_twist_0": -1.0, "upper_arm_twist_1": -0.5},
@@ -30,6 +31,7 @@ class Limb:
 	var length: float
 	var aside: float # 1 = left, -1 = right
 	var is_arm: bool
+	var bend: Vector3 # which way the elbow or knee points when it is almost straight, compared to the upper part
 	var end: Vector3 # how far a foot or a holding hand is from where the game has it, in its own turn
 	var stretch := 1.0
 	var shown := 1.0 # the stretch that is on the skeleton
@@ -99,6 +101,7 @@ func _new_limb(index: Dictionary, rests: Dictionary, holder: String, bones: Arra
 		limb.along.append(way * way)
 	limb.aside = 1.0 if side == "L" else -1.0
 	limb.is_arm = holder == "shoulders"
+	limb.bend = Vector3(-0.48 * limb.aside, -0.78, -0.4) if limb.is_arm else Vector3(0.0, -0.4, 0.9)
 	if limb.is_arm:
 		# Some models have their wrist right at the hand and others further up the arm. It has to be this much closer
 		# to the fingers than the game's while holding something, so that everyone's fist is around it.
@@ -231,9 +234,10 @@ func _place(limb: Limb, start: Vector3, goal: Vector3, drop: Vector3) -> void:
 	var b := limb.parts[1].length() * limb.stretch
 
 	var game_along := (game_at[end] - game_at[upper]).normalized()
-	var pole := (game_at[lower] - game_at[upper]).slide(game_along).slide(along)
-	if pole.length() < 0.0001:
-		pole = (game_turn[upper] * Vector3.FORWARD).slide(along)
+	var pole := (game_at[lower] - game_at[upper]).slide(game_along)
+	# In a straight arm, such as one held out to grab something, that is only noise and the elbow would shake.
+	var clear := smoothstep(STRAIGHT.x, STRAIGHT.y, pole.length())
+	pole = pole.slide(along).normalized() * clear + (game_turn[upper] * limb.bend).slide(along).normalized() * (1.0 - clear)
 	pole = pole.normalized()
 	if drop != Vector3.ZERO:
 		pole = (pole + drop).slide(along).normalized()
