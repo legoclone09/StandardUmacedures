@@ -36,7 +36,7 @@ render_mode cull_disabled, specular_disabled, shadows_disabled;
 uniform sampler2D picture : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec3 tint;
 void fragment() {
-	float turn = TIME * TAU; // the original: one turn a second, counterclockwise, picture mirrored
+	float turn = TIME * TAU * 0.5; // half the speed of the original, which turns once a second; counterclockwise, picture mirrored
 	vec2 at = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn))) * (UV - 0.5) + 0.5;
 	vec4 colour = texture(picture, vec2(1.0 - at.x, at.y));
 	ALBEDO = colour.rgb * tint;
