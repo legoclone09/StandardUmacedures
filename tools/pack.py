@@ -1,4 +1,4 @@
-"""Puts converted characters into a mod folder: characters/<id>/model.umr, and their pictures in textures/<uma>.ump.
+"""Puts converted characters into a mod folder: characters/<uma>.umr with all outfits of an uma, and their pictures in textures/<uma>.ump.
 Usage: python pack.py <mod folder> <converted folder> [<converted folder> ...]    (the folder's name is the character's id)
 
 A .ump file holds all pictures of an uma, both outfits together: many are nearly the same, so they compress much better that
@@ -6,7 +6,7 @@ way. What several umas use is in shared.ump. The file is "UMP1", the size of the
 (both uint32), the list as JSON ([[name, size], ...]), and then the .dds files one after another, compressed with zstd.
 
 Compressing a picture takes a few seconds, so finished ones are kept in converted/../compressed and reused."""
-import hashlib, json, re, struct, sys
+import hashlib, json, struct, sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
@@ -33,8 +33,9 @@ def write_pack(path, pictures):
 def sort_pictures(mod, new):
     """Every picture that a character in the mod uses goes to its uma's file, and nothing else stays. new: name -> .dds file"""
     folder = mod / "textures"; folder.mkdir(parents=True, exist_ok=True); users = defaultdict(set); wanted = defaultdict(list)
-    for model in (mod / "characters").glob("*/model.umr"):
-        for name in model_file.read(model)[0]["textures"].values(): users[name].add(re.sub("_(casual|racewear)$", "", model.parent.name))
+    for model in (mod / "characters").glob("*.umr"):
+        for header, _ in model_file.read(model).values():
+            for name in header["textures"].values(): users[name].add(model.stem)
     for name in sorted(users): wanted[min(users[name]) if len(users[name]) == 1 else "shared"].append(name)
     old = {p.stem: read_pack(p) for p in folder.glob("*.ump")}; have = {n: d for pack in old.values() for n, d in pack.items()} | new
     changed = [uma for uma, names in wanted.items() if sorted(old.get(uma, {})) != names]
@@ -45,7 +46,9 @@ def sort_pictures(mod, new):
 
 def pack(mod, sources):
     mod, sources = Path(mod), [Path(s) for s in sources]; kept = sources[0].parent.parent / "compressed"; kept.mkdir(exist_ok=True)
-    models = {s: model_file.read(s / "model.umr") for s in sources}
+    models = {s: model_file.read(s / "model.umr")[s.name] for s in sources}; umas = defaultdict(dict)
+    for head, _ in models.values():  # the eyebrows' own picture, in exports from UmaViewer, is the same as the face's
+        head["textures"] = {k: head["textures"].get(k.removesuffix("_mayu") + "_face", f) if k.endswith("_mayu") else f for k, f in head["textures"].items()}
     digest = {s / f: hashlib.sha256(bytes([VERSION]) + (s / f).read_bytes()).hexdigest() for s, (head, _) in models.items() for f in set(head["textures"].values())}
     index = kept / "names.json"; names = json.loads(index.read_text()) if index.is_file() else {}
     todo = {d: p for p, d in digest.items() if not (kept / names.get(d, "none")).is_file()}
@@ -53,9 +56,10 @@ def pack(mod, sources):
         with ProcessPoolExecutor(8) as pool: names |= zip(todo, pool.map(compress, todo.values(), [kept] * len(todo)))
         index.write_text(json.dumps(names))
     for s, (head, meshes) in models.items():
-        head["textures"] = {k: names[digest[s / f]].replace(".dds", ".umt") for k, f in head["textures"].items()}; head.pop("meshes")
-        (mod / "characters" / s.name).mkdir(parents=True, exist_ok=True)
-        model_file.write(mod / "characters" / s.name / "model.umr", head, meshes)
+        head["textures"] = {k: names[digest[s / f]].replace(".dds", ".umt") for k, f in head["textures"].items()}; umas[model_file.uma_of(s.name)][s.name] = head, meshes
+    for uma, outfits in umas.items():
+        file = mod / "characters" / f"{uma}.umr"; file.parent.mkdir(parents=True, exist_ok=True)
+        model_file.write(file, (model_file.read(file) if file.is_file() else {}) | outfits)
     used = {names[d] for d in digest.values()}
     changed = sort_pictures(mod, {f.replace(".dds", ".umt"): (kept / f).read_bytes() for f in used})
     return len(models), len(used), len(todo), ", ".join(sorted(changed)) or "none"

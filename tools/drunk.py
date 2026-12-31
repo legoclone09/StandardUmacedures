@@ -25,13 +25,6 @@ BROW_GAP, SQUEEZE_TOP = .003, ((.12, .78), (.02, .6))  # how far eyebrows stay a
 HIDDEN, ROUND = r"Eye_22_[LR](\W|$)", r"Mouth_32_0(\W|$)"
 
 
-def png(path, a):
-    """Writes RGBA bytes (first row on top)."""
-    chunk = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
-    rows = b"".join(b"\0" + r.tobytes() for r in a)
-    Path(path).write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", a.shape[1], a.shape[0], 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
-
-
 def read_png(path):
     d = Path(path).read_bytes(); at, body = 8, b""
     while at < len(d):
@@ -106,7 +99,7 @@ def game_shape(surfaces, pmx, wanted):
     assert np.abs(offsets).max() > .003, f"the .pmx has no shape {wanted}"
     if wanted == ROUND: offsets[np.linalg.norm(offsets, axis=1) > .05] = AWAY  # teeth that aren't needed
     turn = lambda p: np.c_[p[:, 0], p[:, 2], -p[:, 1]]; out = []
-    face = next(s for s in surfaces if "_face" in s["name"]); used = np.unique(np.asarray(model["faces"])[moved_faces(model, offsets)])
+    face = next(s for s in surfaces if "_face" in s["name"]); used = np.unique(np.asarray(model["faces"])[face_triangles(model)])
     P, D, U = turn(model["pos"][used]), turn(offsets[used]), model["uv"][used]
     size = np.median(np.ptp(face["pos"], 0)[:2] / np.ptp(P, 0)[:2]); at = (face["pos"].max(0) + face["pos"].min(0)) / 2 - size * (P.max(0) + P.min(0)) / 2
     for _ in range(5):  # settle on the exact place
@@ -120,7 +113,7 @@ def game_shape(surfaces, pmx, wanted):
     return out, size
 
 
-def moved_faces(model, offsets):
+def face_triangles(model):
     """Triangles of the materials that make up the face."""
     names = [m[0] if isinstance(m, (tuple, list)) else m.get("name", "") if isinstance(m, dict) else m for m in model["mats"]]
     fm = np.asarray(model["fm"]); return np.isin(fm, [i for i, n in enumerate(names) if any(k in n for k in ("_face", "_eye", "_mayu"))])
@@ -212,12 +205,12 @@ def sometimes(head, meshes, pmx):
 
 
 def main(folder, pmx, picture, when="always"):
-    folder = Path(folder); head, meshes = model_file.read(folder / "model.umr"); head.pop("meshes", None)
+    folder = Path(folder); (head, meshes), = model_file.read(folder / "model.umr").values()
     if head.get("drunk") or "uma_drunk" in meshes: sys.exit("already done; run convert.py again first")
     if when == "sometimes": red = sometimes(head, meshes, pmx); shutil.copy(Path(picture).with_name(SQUEEZE_PICTURE), folder)
     else: red = always(head, meshes, pmx)
     shutil.copy(red, folder); shutil.copy(picture, folder); head["textures"] |= {SPIRAL: Path(picture).name, CHEEK: red.name}
-    model_file.write(folder / "model.umr", head, meshes); print("done")
+    model_file.write(folder / "model.umr", {folder.name: (head, meshes)}); print("done")
 
 
 if __name__ == "__main__": main(*sys.argv[1:5])

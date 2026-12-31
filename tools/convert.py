@@ -179,7 +179,7 @@ def save_texture(mat, out):
     return file
 
 
-def write_model(out, tpl_path, rig, T, game, names, chains, where, anchors, reach, parts, textures, samples, faces, src, fit, tracks):
+def write_model(out, tpl_path, T, names, chains, where, anchors, reach, parts, textures, faces, src, fit, tracks):
     # Every bone keeps the game's orientation; joints sit where the character's own are.
     import check
     tj, tb = check.glb(tpl_path); bind = {k: np.linalg.inv(np.array(m).reshape(4, 4).T) for k, m in check.binds(tj, tb).items()}
@@ -198,29 +198,14 @@ def write_model(out, tpl_path, rig, T, game, names, chains, where, anchors, reac
             # Strings and capes from the chest: a slightly different share would tear a joint loose from the swing of the one before it.
             if links and len(chain) > 2 and kind in ("ribbon", "coat") and not any("thigh" in n or "shin" in n for n in carried):
                 if sum(min(v, links[-1]["carried"].get(n, 0)) for n, v in carried.items()) > 0.8: carried = links[-1]["carried"]
-            links.append({"at": np.round(axes(where[b][None, :3])[0], 5).tolist(), "carried": carried})
-            bones.append({"name": "sway_" + re.sub(r"\W", "_", b), "rest": [1, 0, 0, 0, 1, 0, 0, 0, 1, *links[-1]["at"]]})
+            links.append({"carried": carried})
+            bones.append({"name": "sway_" + re.sub(r"\W", "_", b), "rest": [1, 0, 0, 0, 1, 0, 0, 0, 1, *np.round(axes(where[b][None, :3])[0], 5).tolist()]})
         end = where[chain[-1]][:3]; cloud = np.concatenate(reach[chain[-1]]) if reach[chain[-1]] else end[None] - [0, 0, 0.05]
         way = end - where[chain[-2]][:3] if len(chain) > 1 else cloud.mean(0) - end
         way = way / max(np.linalg.norm(way), 1e-6); far = float(np.clip(np.percentile((cloud - end) @ way, 95), 0.03, 0.4))
         sway.append({"kind": kind, "bones": [b["name"] for b in bones[-len(chain):]], "links": links, "tip": np.round(axes((end + way * far)[None])[0], 5).tolist()})
         if kind == "cape" and bare_start: sway[-1]["firm"] = 2  # a stiff shoulder plate: only what hangs from it swings
-    # Plain colours for the game's own severed limbs.
-    limbs = {}
-    def colour(label, uv, area):
-        img = next((i for i in bpy.data.images if i.size[0] and re.sub(r"[^\w-]", "_", Path(i.name).stem) + ".png" == textures[label]), None)
-        if img is None or not len(uv): return None
-        px = np.empty(len(img.pixels), np.float32); img.pixels.foreach_get(px); px = px.reshape(img.size[1], img.size[0], -1)
-        q = px[(uv[:, 1] % 1 * (img.size[1] - 1)).astype(int), (uv[:, 0] % 1 * (img.size[0] - 1)).astype(int), :3]
-        q8 = np.round(q * 5).astype(int); _, i = np.unique(q8, axis=0, return_inverse=True); c = np.bincount(i.ravel(), area)
-        return np.round(q[i.ravel() == c.argmax()].mean(0), 3).tolist()
-    for limb, group in {"armL": "forearm.*_L", "armR": "forearm.*_R", "legL": "shin_L", "legR": "shin_R",
-                        "armL_top": "upper_arm.*_L", "armR_top": "upper_arm.*_R", "legL_top": "thigh_L", "legR_top": "thigh_R"}.items():
-        cols = [i for i, n in enumerate(names) if re.search(group, n)]
-        best = max(((label, np.concatenate([u[w[:, cols].sum(1) > 0.6] for u, w, _ in rows]), np.concatenate([a[w[:, cols].sum(1) > 0.6] for _, w, a in rows])) for label, rows in samples.items()), key=lambda q: q[2].sum(), default=None)
-        if best and len(best[1]): limbs[limb] = colour(*best)
-    if faces: limbs["skin"] = colour(faces[0][4], np.concatenate([f[3] for f in faces]), np.ones(sum(len(f[3]) for f in faces)))
-    header = {"bones": bones, "sway": sway, "limbs": limbs, "tracks": list(tracks), "textures": textures}
+    header = {"bones": bones, "sway": sway, "tracks": list(tracks), "textures": textures}
     if any(c["kind"] == "tail" for c in sway): header["tail_shape"] = tail_shape(textures, {b["name"]: b["rest"][9:12] for b in bones})
     # Surfaces with holes: the mod leaves those spots out. Glass is always in the list if its opacity is known.
     cut = {l for ss in parts.values() for name, rows in ss.items() if (l := name.removeprefix(ACCESSORY)) in BLUE for r in rows if "_Alpha" in l or cutouts.holes(BLUE[l][0], r["uv"], r["index"]).any()}
@@ -236,7 +221,7 @@ def write_model(out, tpl_path, rig, T, game, names, chains, where, anchors, reac
     corner, lips = src.data.bones.get("Mouth_middle_L"), src.data.bones.get("Mouth_bottom_01_C")
     if corner and lips and faces:
         at = np.array(fit["head"] @ (src.matrix_world @ lips.head_local).lerp(src.matrix_world @ corner.head_local, 0.55))
-        face = np.concatenate([f[0] for f in faces]); away = np.linalg.norm(face[:, [0, 2]] - at[[0, 2]], axis=1); away[face[:, 1] > at[1] + 0.03] = 9
+        face = np.concatenate(faces); away = np.linalg.norm(face[:, [0, 2]] - at[[0, 2]], axis=1); away[face[:, 1] > at[1] + 0.03] = 9
         near = np.argsort(away)[:4]; at[1] = np.average(face[near, 1], weights=1 / (away[near] + 1e-4))
         header["mouth"] = np.round(axes(at[None])[0], 4).tolist()
     out.mkdir(parents=True, exist_ok=True)
@@ -249,7 +234,7 @@ def write_model(out, tpl_path, rig, T, game, names, chains, where, anchors, reac
             meshes[slot].append({"name": name, "index": np.concatenate([q["index"] + a for q, a in zip(rows, at)]),
                 **{f: np.concatenate([q[f] for q in rows]) for f in ("pos", "nor", "uv", "bones", "weights")},
                 "shapes": {t: np.concatenate([q["shapes"][t] for q in rows]) for t in rows[0]["shapes"]}})
-    model_file.write(out / "model.umr", header, meshes)
+    model_file.write(out / "model.umr", {out.name: (header, meshes)})
 
 
 def main():
@@ -367,7 +352,7 @@ def main():
     where = {n: np.array(fit[target_of(src.data.bones[n])] @ (src.matrix_world @ src.data.bones[n].head_local)) for n in sway}
     anchors = np.zeros((len(sway), len(JOINTS) + 2 * sum("twist" in b for steps in TWISTS.values() for _, b in steps))); reach = {n: [] for n in sway}
     removable, tracks = extras(src_path)
-    parts = {"uma_body": {}, "uma_head": {}}; textures = {}; faces = []; samples = {}
+    parts = {"uma_body": {}, "uma_head": {}}; textures = {}; faces = []
     unweighted = 0
     for o in meshes:
         me = o.data = o.data.copy()
@@ -485,10 +470,7 @@ def main():
                     for t, delta in tracks.items(): moves[t] = axes(np.einsum("vij,vj->vi", np.array(rig.matrix_world)[:3, :3] @ turn[v], delta[v]))
                 parts[slot].setdefault(name, []).append(dict(name=name, pos=axes(point), nor=axes(no[c]), uv=np.c_[uv[c, 0], 1 - uv[c, 1]],
                     bones=order[v], weights=best[v], index=index.reshape(-1, 3)[:, ::-1], shapes=moves))
-                if slot == "uma_body" and "tail" not in name: 
-                    corners = placed[li[part], :3]; area = np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
-                    samples.setdefault(label, []).append((uv[part].mean(1), W[li[part]].mean(1), area))
-                if "face" in name: faces.append((point, axes(no[c]), part.shape[0], uv[c], label))
+                if "face" in name: faces.append(point)
     if hem_follow is not None:  # a belt or pouch on one side would hold the skirt back there, so both sides follow the thigh that has more
         l, r = names.index("thigh_L"), names.index("thigh_R"); flip = np.arange(anchors.shape[1]); flip[[l, r]] = r, l
         for i, b in enumerate(sway):
@@ -498,7 +480,7 @@ def main():
             if a[l] > c[r]: anchors[k] = a[flip]
             else: anchors[i] = c[flip]
     base_names = names + [f"{b}_{s}" for s in "LR" for steps in TWISTS.values() for _, b in steps if "twist" in b]
-    write_model(out, tpl_path, rig, T, game, base_names, chains, where, anchors, reach, parts, textures, samples, faces, src, fit, tracks)
+    write_model(out, tpl_path, T, base_names, chains, where, anchors, reach, parts, textures, faces, src, fit, tracks)
     print(f"CONVERTED scale={size:.3f} unweighted_vertices={unweighted} -> {out}")
 
 

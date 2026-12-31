@@ -22,7 +22,7 @@ def binds(j, b):
 
 def main():
     import model_file
-    folder = Path(sys.argv[1]); head, meshes = model_file.read(folder / "model.umr"); want = binds(*glb(sys.argv[2]))
+    folder = Path(sys.argv[1]); (head, meshes), = model_file.read(folder / "model.umr").values(); want = binds(*glb(sys.argv[2]))
     errors, warnings = [], []
     rest = {b["name"]: b["rest"] for b in head["bones"]}; needed = {n for n in want if n in ("hips", "tummy", "midsection", "shoulders", "head") or n[:-2] in ("upper_arm", "forearm", "hand", "thigh", "shin", "foot")}
     if needed - set(rest): errors.append(f"missing bones: {sorted(needed - set(rest))}")

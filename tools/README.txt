@@ -57,7 +57,7 @@ It also makes the face for while they are drinking, with the game's own >< eyes 
 the spiral). The mod shows the drunk one from a quarter bottle of beer until they have sobered up. drunk_look=false in roster.cfg turns it off.
 
 HAIR ACCESSORIES THAT FLY OFF (both outfits of umas on SMOG; Zelenomash has no helmets)
-After packing, this cuts them out of the finished models and writes new ones into an output folder; copy those back:
+After packing, this cuts them out of the finished models and writes a new <uma>.umr into an output folder; copy that back:
    blender --background --factory-startup --python StandardUmacedures\tools\loose.py --
        StandardUmacedures\mods\StandardUmacedures\characters <output folder> Models <id>_casual <id>_racewear
 Without it the game's green helmet flies off instead. Look at the result: hair with the colours of a hat needs an exception.

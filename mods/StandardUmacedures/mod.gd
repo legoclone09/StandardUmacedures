@@ -115,6 +115,7 @@ func _enter_tree() -> void:
 		push_error("%s a script is missing; copy the whole mod folder again" % TAG)
 		return
 	_textures.open(_disk_dir().path_join("textures"))
+	model_script.find_all(_disk_dir().path_join("characters"))
 	_invisible = StandardMaterial3D.new()
 	_invisible.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	_invisible.albedo_color = Color(0.0, 0.0, 0.0, 0.0)
@@ -189,8 +190,8 @@ func _register_role(id: String, role: String, cfg: ConfigFile, model_script: Scr
 
 func _open(id: String, cfg: ConfigFile, model_script: Script) -> Dictionary:
 	var model: RefCounted = model_script.new()
-	if not model.open(id, _disk_dir().path_join("characters").path_join(id), _load_texture):
-		push_error("%s %s: model.umr is missing or damaged" % [TAG, id])
+	if not model.open(id, _load_texture):
+		push_error("%s %s: the model is missing or damaged" % [TAG, id])
 		return {}
 	_by_id[id] = {
 		"id": id,

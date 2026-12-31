@@ -4,6 +4,7 @@ character's bare hair doesn't have.
 Patches with the colours of the hair itself are left out. For those it needs the hair pictures of the export.
 Usage (Blender, for its mathutils): blender -b --factory-startup --python loose.py --
     <characters folder> <out folder> <folder with tex_chr..._hair_diff pictures, searched with its subfolders> <id>...
+Writes <uma>.umr with all her outfits into the out folder; only the given ones are changed.
 """
 import sys
 from pathlib import Path
@@ -93,8 +94,9 @@ def cut(surface, keep):
 
 if __name__ == "__main__":
     src, out, pictures, *ids = sys.argv[sys.argv.index("--") + 1:]
+    umas = {uma: model_file.read(Path(src) / f"{uma}.umr") for uma in sorted({model_file.uma_of(name) for name in ids})}
     for name in ids:
-        header, meshes = model_file.read(Path(src) / name / "model.umr"); header.pop("meshes"); meshes.pop("uma_accessories", None)
+        header, meshes = umas[model_file.uma_of(name)][name]; meshes.pop("uma_accessories", None)
         every = [s for s in meshes["uma_head"] if s["name"].startswith("accessory:")]; bare = next(s for s in meshes["uma_head"] if s["name"].startswith("bare:"))
         head_bone, head = next((i, b["rest"][9:12]) for i, b in enumerate(header["bones"]) if b["name"] == "head"); found = []
         for s in every:
@@ -103,5 +105,7 @@ if __name__ == "__main__":
             if s["name"].split("chr")[1][:7] in CAP_STAYS:
                 rest = {**cut(s, ~keep), "name": bare["name"]}; meshes["uma_head"] = [rest if x is bare else x for x in meshes["uma_head"]]
                 header["textures"][bare["name"]] = header["textures"][s["name"].removeprefix("accessory:")]
-        meshes["uma_accessories"] = found; (Path(out) / name).mkdir(parents=True, exist_ok=True); model_file.write(Path(out) / name / "model.umr", header, meshes)
+        meshes["uma_accessories"] = found
         print("LOOSE", name, "head", np.round(head, 2), [(len(s["pos"]), len(s["index"])) for s in found], "from", [len(s["index"]) for s in every])
+    Path(out).mkdir(parents=True, exist_ok=True)
+    for uma, outfits in umas.items(): model_file.write(Path(out) / f"{uma}.umr", outfits)

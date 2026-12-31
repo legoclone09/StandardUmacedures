@@ -1,7 +1,7 @@
 # Keep every file exactly as it is: no line ending changes
 * -text
 *.umr binary
-*.umt binary
+*.ump binary
 *.glb binary
 # Not in the install zip
 /tools export-ignore

@@ -1,10 +1,8 @@
-"""Turns PNG textures into BC7 .dds files that the graphics card can use as they are.
+"""Turns PNG textures into BC7 .dds files that the graphics card can use as they are. pack.py uses it:
 
-    python compress.py <characters folder> <output folder> [--opaque]
+    compress(png_path, output_folder, keep_alpha=True) -> file name
 
-or, from another script:  compress(png_path, output_folder, keep_alpha=True) -> file name
-
---opaque / keep_alpha=False stores alpha as 255 everywhere, for materials that ignore alpha (as the
+keep_alpha=False stores alpha as 255 everywhere, for materials that ignore alpha (as the
 mod's do). It leaves more bits for the colours, which shows most in the small mipmaps of the eyes.
 
 A BC7 texture takes a quarter of the memory of the PNG's pixels and needs no work in the game
@@ -12,7 +10,7 @@ except reading the file. Files are named by a hash of the picture, so outfits th
 texture share one file. mods/StandardUmacedures/textures.gd is the reader.
 Needs only numpy (Blender's Python has it).
 """
-import hashlib, os, struct, sys, time, zlib
+import hashlib, os, struct, zlib
 from pathlib import Path
 
 if __name__ in ("__main__", "__mp_main__"):
@@ -451,28 +449,3 @@ def compress(png_path, output_folder, keep_alpha=True):
     part.write_bytes(data)
     os.replace(part, path)
     return path.name
-
-
-def _job(args):
-    start = time.time()
-    return compress(*args), time.time() - start
-
-
-def main():
-    args = [a for a in sys.argv[1:] if a != "--opaque"]
-    keep_alpha = len(args) == len(sys.argv) - 1
-    if len(args) != 2:
-        sys.exit(__doc__)
-    from concurrent.futures import ProcessPoolExecutor
-    source, out = Path(args[0]), Path(args[1])
-    same = {}
-    for png in sorted(source.rglob("*.png")):
-        same.setdefault(hashlib.sha256(png.read_bytes()).digest(), []).append(png)
-    with ProcessPoolExecutor(4) as pool:
-        for pngs, (name, seconds) in zip(same.values(), pool.map(_job, [(p[0], out, keep_alpha) for p in same.values()])):
-            for i, png in enumerate(pngs):
-                print(f"{png.relative_to(source).as_posix()} -> {name}" + ("" if i else f"  ({seconds:.1f} s)"), flush=True)
-
-
-if __name__ == "__main__":
-    main()

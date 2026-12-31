@@ -13,7 +13,7 @@ A finished character has **two outfits**, casual and racewear, on **one team**, 
 | Cigarette position | `convert.py` |
 | Hair without accessories underneath the normal hair | `convert.py` and the bare head |
 | Drunk face (spiral eyes, blush) and drinking face (>< eyes, open mouth) | `drunk.py` |
-| Compressed textures, all of an uma's in one `textures/<uma>.ump` so that repeats are stored once | `pack.py` |
+| One `characters/<uma>.umr` with the models of both outfits and one `textures/<uma>.ump` with their pictures, so that repeats are stored once | `pack.py` |
 | Hair accessories that fly off in one piece (umas on SMOG only) | `loose.py` |
 
 ## Rules
@@ -168,13 +168,15 @@ foreach ($Kind in "casual", "racewear") {
 & $Python "$Tools\pack.py" $Mod "$Work\converted\${Id}_casual" "$Work\converted\${Id}_racewear"
 ```
 
+Packing only one of the outfits is fine too: the other one in the uma's files stays as it is.
+
 ## 6. Cut out the flying accessories (SMOG only)
 
 Only SMOG wears helmets, so only umas on SMOG need this, for **both** outfits. Skip it for Zelenomash.
 
 ```powershell
 & $Blender --background --factory-startup --python "$Tools\loose.py" -- "$Mod\characters" "$Work\loose" Models "${Id}_casual" "${Id}_racewear"
-foreach ($Kind in "casual", "racewear") { Copy-Item "$Work\loose\${Id}_$Kind\model.umr" "$Mod\characters\${Id}_$Kind\model.umr" }
+Copy-Item "$Work\loose\$Id.umr" "$Mod\characters\$Id.umr"
 ```
 
 It compares the normal hair with the bare hair and takes out what isn't hair. The line that starts with `LOOSE` shows how many points
@@ -209,7 +211,7 @@ team="zelenomash"
 code=69
 ```
 
-The section name must be `<id>_casual` or `<id>_racewear`, the same as the folder in `characters`. Take the codes from
+The section name must be `<id>_casual` or `<id>_racewear`, the same as the folder in `converted`. Take the codes from
 [Team and codes](#team-and-codes), and write the next free pair there afterwards. Also add the uma to her team in `INSTALL.txt`,
 and correct the number of umas and outfits there and in `README.md`.
 
@@ -223,8 +225,9 @@ import sys; from pathlib import Path
 sys.path.insert(0, r"StandardUmacedures\tools"); sys.dont_write_bytecode = True
 import model_file
 mod = Path(r"StandardUmacedures\mods\StandardUmacedures")
-def look(path):
-    head, meshes = model_file.read(path / "model.umr"); files = set(head["textures"].values())
+every = {n: (p, *model) for p in (mod / "characters").glob("*.umr") for n, model in model_file.read(p).items()}
+def look(path, head, meshes):
+    files = set(head["textures"].values())
     count = lambda slot, part="": sum(s["index"].size // 3 for s in meshes.get(slot, []) if s["name"].startswith(part))
     return {"body triangles": count("uma_body"), "head triangles": count("uma_head"), "bare hair triangles": count("uma_head", "bare:"),
         "normal hair triangles": count("uma_head", "accessory:"), "flying accessory triangles": count("uma_accessories"),
@@ -233,12 +236,12 @@ def look(path):
         "swinging parts": len(head["sway"]), "bones": len(head["bones"]), "blush layers": head.get("blush", 0),
         "cigarette position": int("mouth" in head), "parts with holes": len(head.get("cut", [])),
         "height, cm": round(100 * max(s["pos"][:, 1].max() for v in meshes.values() for s in v)), "pictures": len(files),
-        "model, KB": (path / "model.umr").stat().st_size // 1024, "pictures of both outfits, KB": (mod / "textures" / (path.name.rsplit("_", 1)[0] + ".ump")).stat().st_size // 1024}
+        "both models, KB": path.stat().st_size // 1024, "both outfits' pictures, KB": (mod / "textures" / (path.stem + ".ump")).stat().st_size // 1024}
 for kind in ("casual", "racewear"):
     new = f"{sys.argv[1]}_{kind}"
-    if not (mod / "characters" / new).exists(): print("\nno", new); continue
-    mine = look(mod / "characters" / new)
-    others = [look(p) for p in (mod / "characters").glob("*_" + kind) if p.name != new]; print(f"\n{new}, compared with {len(others)} others")
+    if new not in every: print("\nno", new); continue
+    mine = look(*every[new])
+    others = [look(*e) for n, e in every.items() if n.endswith("_" + kind) and n != new]; print(f"\n{new}, compared with {len(others)} others")
     for key, value in mine.items():
         low, high = min(o[key] for o in others), max(o[key] for o in others)
         print(f"  {key:27}{value:>8}   others {low} to {high}{'' if low <= value <= high else '   <-- LOOK'}")

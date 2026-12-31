@@ -1,36 +1,51 @@
 extends RefCounted
-## One character's model.umr (written by tools/model_file.py): compressed arrays the engine takes as they are, so
-## loading is quick and can happen on another thread. Nothing here ever waits for that thread; see get_mesh().
+## One outfit's model. A .umr file (written by tools/model_file.py) has all outfits of one uma: compressed arrays the
+## engine takes as they are, so loading is quick and can happen on another thread. Nothing here ever waits for that
+## thread; see get_mesh().
 
-const START := 20 # "UMR2", then packed and real size of the header and of the arrays
+const START := 20 # "UMR3", then packed and real size of the headers and of the arrays
 const HIDDEN := "accessory:" # surfaces that come off with the helmet
+
+static var _files := {} # id -> the file it is in
+static var _headers := {} # id -> header
 
 var id := ""
 var header: Dictionary = {}
 var textures: Dictionary = {} # surface name -> Texture2D
 
-var _folder := ""
+var _path := ""
 var _load_texture: Callable
 var _meshes: Dictionary = {} # "uma_body" | "uma_head" | "uma_hair" | "uma_drunk" | "uma_drink" | "uma_accessories" -> ArrayMesh
 var _skins: Dictionary = {}
 var _lock := Mutex.new()
 
 
-func open(character: String, folder: String, load_texture: Callable) -> bool:
-	id = character
-	_folder = folder
+## Looks up what is in which file. Call this once, before anyone is opened.
+static func find_all(folder: String) -> void:
+	for file_name in DirAccess.get_files_at(folder):
+		if file_name.get_extension() != "umr":
+			continue
+		var path := folder.path_join(file_name)
+		var file := FileAccess.open(path, FileAccess.READ)
+		var start := file.get_buffer(START) if file != null else PackedByteArray()
+		if start.size() < START or start.slice(0, 4).get_string_from_ascii() != "UMR3":
+			push_error("[StandardUmacedures] can't read %s" % path)
+			continue
+		var text := file.get_buffer(start.decode_u32(4)).decompress(start.decode_u32(8), FileAccess.COMPRESSION_ZSTD)
+		var headers: Variant = JSON.parse_string(text.get_string_from_utf8())
+		if headers is Dictionary:
+			_headers.merge(headers)
+			for outfit: String in headers:
+				_files[outfit] = path
+
+
+func open(outfit: String, load_texture: Callable) -> bool:
+	if not _files.has(outfit) or not _headers[outfit].has("meshes"):
+		return false
+	id = outfit
+	header = _headers[outfit]
+	_path = _files[outfit]
 	_load_texture = load_texture
-	var file := FileAccess.open(folder.path_join("model.umr"), FileAccess.READ)
-	if file == null:
-		return false
-	var start := file.get_buffer(START)
-	if start.size() < START or start.slice(0, 4).get_string_from_ascii() != "UMR2":
-		return false
-	var text := file.get_buffer(start.decode_u32(4)).decompress(start.decode_u32(8), FileAccess.COMPRESSION_ZSTD)
-	var parsed: Variant = JSON.parse_string(text.get_string_from_utf8())
-	if not parsed is Dictionary or not (parsed as Dictionary).has("meshes"):
-		return false
-	header = parsed
 	return true
 
 
@@ -82,12 +97,12 @@ func _is_ready() -> bool:
 
 
 func _build() -> void:
-	var data := FileAccess.get_file_as_bytes(_folder.path_join("model.umr"))
+	var data := FileAccess.get_file_as_bytes(_path)
 	var size := data.decode_u32(16) if data.size() > START else 0
 	if size > 0:
 		data = data.slice(START + data.decode_u32(4)).decompress(size, FileAccess.COMPRESSION_ZSTD)
 	if size == 0 or data.size() != size:
-		push_error("[StandardUmacedures] can't read %s" % _folder)
+		push_error("[StandardUmacedures] can't read %s" % _path)
 		return
 	var made := {}
 	var found := {}
