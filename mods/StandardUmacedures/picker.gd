@@ -5,7 +5,6 @@ extends VBoxContainer
 
 const TILE := preload("res://main/cosmetic_selector_button.tscn")
 const BUTTON := preload("res://interface/custom_button.tscn")
-const GREY := Color(0.5, 0.5, 0.5)
 const PORTRAIT := 64.0 # five fit in a row, also next to a scroll bar
 const WIDEST := 660.0
 const MOST_ROWS := 4.5 # of portraits; with more, the list scrolls, and the half row shows that it does
@@ -17,7 +16,6 @@ var _chosen := {} # team -> code, 0 = nobody
 var _tiles := {} # team -> {uma: tile}
 var _lists := {} # team -> the list with those tiles
 var _name: Label
-var _note: Label
 var _outfits: FlowContainer
 var _outfit_name: Label
 var _about_outfit: Array[Control] = []
@@ -37,8 +35,6 @@ func setup(menu: Control, mod: Node) -> bool:
 		_chosen[team] = mod.get_pick(SaveSystem.pref_eye_colors[team - 1], team)
 		_add_umas(team)
 	_name = _add_label()
-	_note = _add_label(GREY)
-	_note.text = "Pick an uma to play as. Without one, you wear the outfit on the left."
 	add_child(HSeparator.new())
 	_outfits = FlowContainer.new()
 	_outfits.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -71,9 +67,8 @@ func get_code(team: int) -> int:
 	return _chosen.get(team, 0)
 
 
-func _add_label(colour := Color.WHITE) -> Label:
+func _add_label() -> Label:
 	var label := Label.new()
-	label.modulate = colour
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(label)
 	return label
@@ -183,8 +178,7 @@ func _show() -> void:
 		_lists[other].visible = other == team
 	for uma: String in _tiles[team]:
 		_tiles[team][uma].button_pressed = uma == now.get("uma")
-	_name.text = now.get("name", "No uma")
-	_note.visible = now.is_empty()
+	_name.text = now.get("name", "No Umamusume selected")
 	_remove.disabled = now.is_empty()
 	for part in _about_outfit:
 		part.visible = not now.is_empty()
