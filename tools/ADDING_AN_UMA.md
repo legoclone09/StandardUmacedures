@@ -36,7 +36,7 @@ stallions wear their ear accessory on the right ear, mares on the left. On the s
 
 **Code:** every outfit has a number of its own in `roster.cfg`. The game sends it to the other players, hidden in the last digits of the eye colour.
 
-- Casual gets an odd number and racewear the next even one. The next free pair is **65 and 66**.
+- Casual gets an odd number and racewear the next even one. The next free pair is **69 and 70**.
 - 25 is kept free for a casual outfit of Fenomeno, who has 26.
 - **Never change a number or use it again,** also not after removing someone. Players with another version would see the wrong uma.
 - 999 is the highest.
@@ -104,8 +104,8 @@ Save-Uma $Body "Models\site\$Body"
 
 It should end with `WRITTEN`, and the head joints should be about 0 mm apart.
 
-**Umas whose racewear is number `_01`,** such as Orfevre, Loves Only You, Marche Lorraine and Almond Eye: the site has no `<number>_00` for them. Save `<number>_01`
-for the racewear, and the head the answer names (`parts_1132_00`, `parts_1115_90`) for the casual outfit. In step 3, take the blush from `parts_<number>_00`.
+**Umas whose racewear is number `_01`,** such as Hishi Amazon, Orfevre, Loves Only You, Marche Lorraine and Almond Eye: the site has no `<number>_00` for them. Save `<number>_01`
+for the racewear, and the head the answer names (`parts_1012_00`, `parts_1132_00`, `parts_1115_90`) for the casual outfit. In step 3, take the blush from `parts_<number>_00`.
 Their racewear then has head number `1132_01` in the lists of exceptions.
 
 ## 3. Get the bare head and the blush
@@ -199,14 +199,14 @@ enabled=true
 name="New Uma"
 outfit="Racewear"
 team="zelenomash"
-code=66
+code=70
 
 [new_uma_casual]
 enabled=true
 name="New Uma"
 outfit="Casual"
 team="zelenomash"
-code=65
+code=69
 ```
 
 The section name must be `<id>_casual` or `<id>_racewear`, the same as the folder in `characters`. Take the codes from
@@ -233,7 +233,7 @@ def look(path):
         "swinging parts": len(head["sway"]), "bones": len(head["bones"]), "blush layers": head.get("blush", 0),
         "cigarette position": int("mouth" in head), "parts with holes": len(head.get("cut", [])),
         "height, cm": round(100 * max(s["pos"][:, 1].max() for v in meshes.values() for s in v)), "pictures": len(files),
-        "model, KB": (path / "model.umr").stat().st_size // 1024, "pictures, KB": sum((mod / "textures" / f).stat().st_size for f in files) // 1024}
+        "model, KB": (path / "model.umr").stat().st_size // 1024, "pictures of both outfits, KB": (mod / "textures" / (path.name.rsplit("_", 1)[0] + ".ump")).stat().st_size // 1024}
 for kind in ("casual", "racewear"):
     new = f"{sys.argv[1]}_{kind}"
     if not (mod / "characters" / new).exists(): print("\nno", new); continue

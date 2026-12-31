@@ -1,6 +1,6 @@
 STANDARD UMACEDURES for Standard Procedures
 ===========================================
-Adds 32 Umamusume with 63 outfits, picked in Customize. It only changes how things look on your own PC:
+Adds 34 Umamusume with 67 outfits, picked in Customize. It only changes how things look on your own PC:
 hitboxes, armour and stats stay the same. Only people who install it see the characters.
 Everyone with the same version sees the same characters. Made for Windows.
 
@@ -30,10 +30,12 @@ WHO IS ON WHICH TEAM
    ZELENOMASH (umas based on stallions)
       T.M. Opera O, Narita Brian, Agnes Tachyon, Symboli Kris S, Jungle Pocket, Nakayama Festa,
       Sirius Symboli, Forever Young, Stay Gold, Mr. C.B., Fenomeno, Gold Ship, Orfevre,
-      Cheval Grand, Kitasan Black, Mejiro McQueen, Special Week, Oguri Cap, Silence Suzuka
+      Cheval Grand, Kitasan Black, Mejiro McQueen, Special Week, Oguri Cap, Silence Suzuka,
+      No Reason
    SMOG (umas based on mares)
       Vodka, Still in Love, Daiwa Scarlet, Daring Tact, Marche Lorraine, Lucky Lilac, Curren Chan,
-      Aston Machan, Loves Only You, Verxina, Vivlos, Gentildonna, Almond Eye
+      Aston Machan, Loves Only You, Verxina, Vivlos, Gentildonna, Almond Eye,
+      Hishi Amazon
 Outfit 1 is racewear and 2 is casual. Everyone has both, except Fenomeno, who only has racewear.
 Forever Young and Marche Lorraine have no casual clothes in Umamusume, so theirs is the winter tracksuit.
 
