@@ -27,6 +27,15 @@ const META_CIGARETTE := "roster_cigarette_backup" # vanilla [skin, smoke transfo
 # The gas mask was made for the game's smaller head: size, then shift in metres (left, up, forward).
 const GASMASK_SIZE := 1.25
 const GASMASK_SHIFT := Vector3(0.0, 0.02, 0.0)
+const RINGS_REF := preload("res://human/cosmetic_layers/bandit/accessories/b_rings_REF.tres")
+# The game's rings are made for its own thick hands. All umas have the same slim ones, so these put the plain ring around the
+# left index finger, and those with a stone around the left ring finger and the right middle finger. From hand to hand.
+const RINGS: Array[Transform3D] = [
+	Transform3D(Vector3(0.651, 0.1669, 0.1505), Vector3(0.0631, 0.3474, -0.3893), Vector3(-0.1707, 0.3148, 0.5036), Vector3(0.0055, 0.0815, 0.0614)),
+	Transform3D(Vector3(0.5693, -0.1483, -0.4018), Vector3(0.1477, 0.5403, 0.1065), Vector3(0.2727, -0.0333, 0.7368), Vector3(-0.0077, 0.0511, -0.0212)),
+	Transform3D(Vector3(0.5738, -0.1124, -0.4612), Vector3(-0.0018, 0.6092, -0.1372), Vector3(0.3934, 0.1621, 0.7532), Vector3(-0.0145, 0.0467, 0.0169)),
+]
+const RING_BORDER := Plane(0.0827, -0.4948, 0.8651, -0.0459) # between the two on the left hand
 const META_VIS := "roster_vis_backup"      # vanilla visibility state
 const SPIRAL := "uma_spiral" # surface with the spinning eyes of someone drunk
 const SQUEEZE := "uma_squeeze" # surface with the >< eyes of someone drinking
@@ -85,6 +94,7 @@ var _preview_script: Script
 var _picker_script: Script
 var _textures: Script
 var _shaders := {} # code -> Shader
+var _rings: ArrayMesh # the game's rings, made to fit
 var _invisible: StandardMaterial3D # draws nothing; for accessories that are off
 var _loading := -1 # background task
 var _by_id := {} # id -> character Dictionary, in the order of roster.cfg
@@ -202,6 +212,7 @@ func _open(id: String, cfg: ConfigFile, model_script: Script) -> Dictionary:
 		"mouth": _vector(model.header.get("mouth")),
 		"cigarette_offset": cfg.get_value(id, "cigarette_offset", Vector3.ZERO),
 		"phone": cfg.get_value(id, "phone", []),
+		"rings": cfg.get_value(id, "rings", true),
 	}
 	return _by_id[id]
 
@@ -563,6 +574,8 @@ func _apply_other(layer: CosmeticLayer, character: Dictionary) -> void:
 				_hide(layer.mesh_instance)
 			elif layer.cosmetic_reference == CIGARETTE_REF and show_cigarette and character["mouth"] is Vector3:
 				_place_cigarette(layer, character)
+			elif layer.cosmetic_reference == RINGS_REF and character["rings"]:
+				_place_rings(layer, character)
 			elif layer.cosmetic_reference.resource_path.contains("gasmask"):
 				_place_gasmask(layer)
 			elif hide_helmet:
@@ -584,6 +597,12 @@ func _restore_other(layer: CosmeticLayer) -> void:
 			_unhide(layer.gib_mesh)
 			_unhide(_find_smoke(layer))
 			_restore_cigarette(layer)
+			if layer.has_meta(META_MESH):
+				var vanilla: Array = layer.get_meta(META_MESH)
+				layer.remove_meta(META_MESH)
+				layer.mesh_instance.mesh = vanilla[0]
+				layer.mesh_instance.skin = vanilla[1]
+				layer.mesh_instance.skeleton = vanilla[2]
 
 
 func _find_smoke(layer: CosmeticLayer) -> GPUParticles3D:
@@ -646,6 +665,60 @@ func _place_gasmask(layer: CosmeticLayer) -> void:
 				skin.add_named_bind("head", pose)
 			mi.skin = skin
 			return
+
+
+## Puts the game's rings on this character's fingers.
+func _place_rings(layer: CosmeticLayer, character: Dictionary) -> void:
+	var mi: MeshInstance3D = layer.mesh_instance
+	if mi == null or mi.skin == null:
+		return
+	_unhide(mi) # the one before may have had no hands
+	if not layer.has_meta(META_MESH):
+		layer.set_meta(META_MESH, [mi.mesh, mi.skin, mi.skeleton])
+	var vanilla: Array = layer.get_meta(META_MESH)
+	if _rings == null:
+		_rings = _fit_rings(vanilla[0], vanilla[1])
+	mi.mesh = _rings
+	mi.skin = Skin.new()
+	for side: String in ["L", "R"]:
+		# Some models have their wrist further up the arm than others, but the same fist.
+		var hand: Transform3D = character["model"].get_rest("hand_" + side)
+		var elbow: Vector3 = character["model"].get_rest("forearm_" + side).origin
+		var arm := hand.origin - elbow
+		var over: float = elbow.distance_to(character["model"].get_rest("upper_arm_" + side).origin) * 0.7765 - arm.length()
+		mi.skin.add_named_bind("hand." + side, Transform3D(Basis.IDENTITY, hand.basis.inverse() * arm.normalized() * over))
+	_use_rig(layer, character)
+
+
+func _fit_rings(mesh: ArrayMesh, skin: Skin) -> ArrayMesh:
+	var out := ArrayMesh.new()
+	for s in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(s)
+		var at: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		var each := bones.size() / at.size()
+		for i in at.size():
+			var bind := bones[i * each] # each ring belongs to one hand as a whole
+			var right := skin.get_bind_name(bind) == &"hand.R"
+			var in_hand := skin.get_bind_pose(bind)
+			at[i] = in_hand * at[i]
+			var fit := RINGS[2 if right else 0 if RING_BORDER.is_point_over(at[i]) else 1] # plain, stone, stone
+			at[i] = fit * at[i]
+			normals[i] = (fit.basis.inverse().transposed() * (in_hand.basis * normals[i])).normalized()
+			for k in each:
+				bones[i * each + k] = int(right)
+				weights[i * each + k] = float(k == 0)
+		arrays[Mesh.ARRAY_VERTEX] = at
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_BONES] = bones
+		arrays[Mesh.ARRAY_WEIGHTS] = weights
+		arrays[Mesh.ARRAY_TANGENT] = null
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		out.surface_set_name(s, mesh.surface_get_name(s))
+		out.surface_set_material(s, mesh.surface_get_material(s))
+	return out
 
 
 func _restore_cigarette(layer: CosmeticLayer) -> void:

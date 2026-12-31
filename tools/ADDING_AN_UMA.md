@@ -37,7 +37,6 @@ stallions wear their ear accessory on the right ear, mares on the left. On the s
 **Code:** every outfit has a number of its own in `roster.cfg`. The game sends it to the other players, hidden in the last digits of the eye colour.
 
 - Casual gets an odd number and racewear the next even one. The next free pair is **69 and 70**.
-- 25 is kept free for a casual outfit of Fenomeno, who has 26.
 - **Never change a number or use it again,** also not after removing someone. Players with another version would see the wrong uma.
 - 999 is the highest.
 
@@ -70,7 +69,7 @@ You need `Models\casual\<number>_<name>.pmx` and `Models\racewear\<number>_<name
 Next to each `..._diff` picture there must be the `..._base` one. It says where lace, chains and torn hems have holes and how clear glasses and
 sheer cloth are. UmaViewer saves it by itself, and the commands below do too. Without it, nothing fails: those parts just come out solid.
 
-**From UmaViewer:** export each outfit as .pmx straight into its folder. Export into both folders even if the pictures look the same,
+**From UmaViewer:** the site is better, because its models have every joint in the right place. If you do use UmaViewer, export each outfit as .pmx straight into its folder. Export into both folders even if the pictures look the same,
 because each outfit needs its own copies.
 
 **From uma.cleista.cc:** this saves the racewear and turns it into a .pmx.

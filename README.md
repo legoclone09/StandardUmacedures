@@ -1,6 +1,6 @@
 # StandardUmacedures
 
-A cosmetic mod for *Standard Procedures* that adds 34 Umamusume with 67 outfits to the Customize screen, plus
+A cosmetic mod for *Standard Procedures* that adds 34 Umamusume with 68 outfits to the Customize screen, plus
 Tazuna Hayakawa as the VIP and Light Hello as the hostage. It only changes how things look on your own PC.
 Umas based on stallions are on Zelenomash, those based on mares on SMOG.
 

@@ -30,6 +30,7 @@ TORSO = 0.2973  # from hip to chest, the same for every uma before she is scaled
 FINGER_CURL = {"Index": (60, 80, 45), "Middle": (65, 85, 45), "Ring": (70, 85, 45), "Pinky": (72, 85, 45)}
 THUMB_AIM = ((.6, .75, -.1), (.55, .4, .6), (.15, .1, 1))  # per joint: towards fingertips, palm, pinky
 FINGERS = {}
+WRIST = 1.377  # how far the wrist is from the elbow, compared to the twist joint; the same for every uma
 for s, j in ("L", "左"), ("R", "右"):
     for f, jp in ("Index", "人指"), ("Middle", "中指"), ("Ring", "薬指"), ("Pinky", "小指"), ("Thumb", "親指"):
         for i in range(3):
@@ -272,6 +273,10 @@ def main():
     group_to_target = {b.name: target_of(b) for b in src.data.bones}
 
     S = {t: src.matrix_world @ b.head_local for t, b in found.items()}
+    for s, j in ("L", "左"), ("R", "右"):  # UmaViewer writes the wrist where the forearm's twist joint is
+        roll = src.data.bones.get(f"{j}手捩")
+        if roll and (roll.head_local - found[f"hand_{s}"].head_local).length < 1e-3:
+            S[f"hand_{s}"] = S[f"forearm_{s}"].lerp(S[f"hand_{s}"], WRIST)
     T = {t: rig.matrix_world @ rig.data.bones[t].head_local for t in JOINTS}
     floor = min((o.matrix_world @ v.co).z for o in meshes for v in o.data.vertices)
     # Original proportions: one uniform scale that puts the head at the game's head height. The rig's joints are
